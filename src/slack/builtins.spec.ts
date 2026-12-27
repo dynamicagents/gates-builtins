@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answerHumanPrompt } from "@dynamicagents/gates-core/hitl";
+import {
+  gateBuiltins,
+  registrySql,
+  useStorageReset
+} from "@dynamicagents/gates-core/testing";
+import { testEnv } from "../../test/helpers/env.js";
+import { BUILTINS, OPTIONS, TEAM_ID } from "../../test/helpers/gate.js";
+import { adminSoul } from "./admin/soul.js";
+import { onboardingSoul } from "./onboarding/soul.js";
+import {
+  SCRIPTED_REPLY,
+  clearModelOffers,
+  eventually,
+  modelOffers,
+  stubSlack,
+  type SlackStub
+} from "./testing/index.js";
+
+/**
+ * The built-in agents, end to end: a signed Slack event to the host Worker, through
+ * the gate, to the agent, and its reply back out to Slack. Only the model is
+ * scripted. The gate's own behaviour is gates-core's and gates-adapters' to test;
+ * here is that the built-ins work inside it.
+ */
+
+const { adminChannelId, publicOrigin } = OPTIONS;
+
+useStorageReset();
+
+let slack: SlackStub;
+beforeEach(() => {
+  slack = stubSlack({ origin: publicOrigin, teamId: TEAM_ID });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the built-in agents", () => {
+  it("answers in the admin channel as the admin, and in a DM as onboarding", async () => {
+    clearModelOffers();
+    await slack.say(adminChannelId, "hello");
+    await eventually(() => slack.posts.length === 1);
+    expect(slack.posts[0]).toMatchObject({
+      channel: adminChannelId,
+      text: SCRIPTED_REPLY
+    });
+
+    await slack.say("D0PERSON", "hey there");
+    await eventually(() => slack.posts.length === 2);
+    expect(slack.posts[1]).toMatchObject({
+      channel: "D0PERSON",
+      text: SCRIPTED_REPLY
+    });
+
+    const heading = "## From the people who run this gate";
+    const offered = (agent: string) =>
+      modelOffers().find((offer) => offer.agent === agent)!;
+    // Each soul is the system prompt, with what its own gate says and what its
+    // people added to it, and only to it.
+    expect(offered("admin").system).toContain(
+      `${adminSoul(OPTIONS)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
+    );
+    expect(offered("onboarding").system).toContain(onboardingSoul(OPTIONS));
+    expect(offered("onboarding").system).not.toContain(heading);
+    for (const { tools } of [offered("admin"), offered("onboarding")]) {
+      // Every `definition_*` tool agents-core offers, less the ones that change it:
+      // a tool it adds or renames lands here.
+      expect(tools.filter((name) => name.startsWith("definition_"))).toEqual([
+        "definition_read"
+      ]);
+      expect(tools).toContain("artifact_create");
+    }
+  }, 30_000);
+
+  it("runs the admin's tools against the registry", async () => {
+    await slack.say(adminChannelId, "tool:agents_read");
+    await eventually(() => slack.posts.length === 1);
+    expect(slack.posts[0].text).toContain('"name":"onboarding"');
+  }, 30_000);
+
+  it("runs onboarding's tools for whoever writes to it", async () => {
+    await slack.say("D0HEALTH", 'tool:directory_read {"operation":"health"}');
+    await eventually(() => slack.posts.length === 1);
+    expect(slack.posts[0]).toMatchObject({ channel: "D0HEALTH" });
+    expect(slack.posts[0].text).toContain('"enabledAgentCount":2');
+  }, 30_000);
+
+  it("serves a document a built-in wrote at the link it was given", async () => {
+    await slack.say(
+      adminChannelId,
+      'tool:artifact_create {"title":"Plan","content":"the plan body"}'
+    );
+    await eventually(() => slack.posts.length === 1);
+    const link = /https:\/\/gate\.test\/a\/document\/[\w.-]+/.exec(
+      slack.posts[0].text
+    )?.[0];
+    expect(link, slack.posts[0].text).toBeDefined();
+
+    // Through the Worker's own fetch, as anyone holding the link reaches it.
+    const res = await fetch(link!, { headers: { accept: "text/markdown" } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("the plan body");
+  }, 30_000);
+
+  it("carries on once a person has answered its question", async () => {
+    await slack.say(adminChannelId, "ask:Proceed?");
+    let requestId: string | undefined;
+    await eventually(async () => {
+      const [form] = await registrySql<{ request_id: string }>(
+        "SELECT request_id FROM da_hitl_forms WHERE prompt_message_id IS NOT NULL"
+      );
+      requestId = form?.request_id;
+      return requestId !== undefined;
+    });
+
+    const outcome = await answerHumanPrompt(requestId!, {
+      author: { id: "U_SOMEONE", displayName: "Someone" },
+      answers: { q1: { optionIds: ["q1.o1"] } }
+    });
+    expect(outcome.kind).toBe("answered");
+    await eventually(async () => {
+      const [task] = await registrySql<{ status: string }>(
+        "SELECT status FROM da_agent_tasks"
+      );
+      return task.status === "completed";
+    });
+  }, 30_000);
+
+  it("tells the thread when a turn fails", async () => {
+    await slack.say(adminChannelId, "boom");
+    // The step fails, the workflow retries it once, then the task fails with the
+    // built-ins' own words for it.
+    await eventually(() => slack.posts.length === 1, 40_000);
+    expect(slack.posts[0].text).toContain("couldn't finish that request");
+  }, 60_000);
+});
+
+describe("what gates-core asks of them", () => {
+  it("is an onboarding for each DM, and none anywhere else", async () => {
+    const identity = (tenant: string, channelId: string) =>
+      gateBuiltins().identityFor(tenant, { channelId });
+    expect(await identity("admin", adminChannelId)).toMatchObject({
+      key: "admin",
+      kind: "local"
+    });
+    expect(await identity("onboarding", "D123")).toMatchObject({
+      key: "onboarding:D123",
+      kind: "local"
+    });
+    expect(await identity("onboarding", "C123")).toBeNull();
+    expect(await identity("analytics", "C123")).toBeNull();
+  });
+
+  it("is to leave every other path to the gate", async () => {
+    const request = new Request(`${publicOrigin}/slack/events`, {
+      method: "POST"
+    });
+    expect(await gateBuiltins().routes(request, testEnv)).toBeNull();
+  });
+});
