@@ -147,6 +147,9 @@ function ensureNoBroadcastName(displayName?: string): ToolResult | null {
  * on the range: how long an agent may take is the operator's business, so there is
  * no upper bound and nothing is clamped: a nonsense value comes back as a tool
  * result the model can read and retry, rather than a zod schema failure it cannot.
+ *
+ * It names the default as a number to pass, since both writes return this and
+ * omitting the field means the default only on `agents_create`.
  */
 function ensureValidDeadline(
   { options }: AdminToolDeps,
@@ -157,7 +160,8 @@ function ensureValidDeadline(
     return {
       error:
         "taskDeadlineSeconds must be a whole number of seconds greater than " +
-        `zero. Omit it for the default, ${duration(options.defaultTaskDeadlineSeconds)}.`
+        `zero. Pass ${options.defaultTaskDeadlineSeconds} for the default, ` +
+        `${duration(options.defaultTaskDeadlineSeconds)}.`
     };
   }
   return null;
@@ -242,11 +246,12 @@ export async function agentsCreate(
     return { error: `"${args.name}" is a reserved built-in agent name.` };
   if (await getAgent(args.name))
     return { error: `An agent named "${args.name}" already exists.` };
-  if (!args.tenantId.trim())
+  const tenantId = args.tenantId.trim();
+  if (!tenantId)
     return { error: "A tenant id is required to register a custom agent." };
   let verified: VerifiedAgentCard;
   try {
-    verified = await deps.verifyEndpoint(args.a2aEndpoint, args.tenantId);
+    verified = await deps.verifyEndpoint(args.a2aEndpoint, tenantId);
   } catch (err) {
     return verificationFailed(err);
   }
@@ -261,7 +266,7 @@ export async function agentsCreate(
     // was used, and the agent's own card named the path. Storing the input would
     // put a guess where dispatch and the `aud` both read from.
     a2aEndpoint: verified.endpoint,
-    tenantId: args.tenantId.trim(),
+    tenantId,
     notifyOn: args.notifyOn,
     // Omitted, gates-core writes the gate's own default, so the stored row
     // always names the budget the agent is held to.

@@ -124,6 +124,26 @@ describe("admin tools: agents_create / agents_read", () => {
     ).toHaveProperty("error");
   });
 
+  it("verifies and stores the same tenant id, without the spaces around it", async () => {
+    const d = deps();
+    const verify = d.verifyEndpoint;
+    const verified: string[] = [];
+    d.verifyEndpoint = (url, tenant, pinned) => {
+      verified.push(tenant);
+      return verify(url, tenant, pinned);
+    };
+
+    await agentsCreate(d, {
+      name: "spaced-tenant",
+      a2aEndpoint: "https://example.com/spaced-tenant",
+      tenantId: " main ",
+      notifyOn: "mention"
+    });
+
+    expect(verified).toEqual(["main"]);
+    expect((await getAgent("spaced-tenant"))?.tenantId).toBe("main");
+  });
+
   it("adds and removes channels one at a time", async () => {
     const d = deps();
     await agentsCreate(d, {
@@ -279,7 +299,7 @@ describe("admin tools: per-agent task deadline", () => {
         taskDeadlineSeconds: bad
       })) as { error?: string };
       expect(res.error).toContain("taskDeadlineSeconds");
-      expect(res.error).toContain("Omit it for the default, 2 hours.");
+      expect(res.error).toContain("Pass 7200 for the default, 2 hours.");
       expect((await getAgent("dl-guard-agent"))?.taskDeadlineSeconds).toBe(
         1800
       );
