@@ -50,7 +50,7 @@ describe("generateAvatar", () => {
       prompt: "a prompt",
       n: 1,
       size: "1024x1024",
-      quality: "low",
+      quality: "medium",
       output_format: "jpeg"
     });
     const headers = new Headers(init.headers);

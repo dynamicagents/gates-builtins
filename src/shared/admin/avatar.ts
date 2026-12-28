@@ -49,10 +49,9 @@ export async function generateAvatar(
       }
     ),
     prompt,
-    // The model makes nothing much smaller than this, and people see an avatar at a
-    // fraction of it, so the lowest quality is enough.
+    // The model makes nothing much smaller than this.
     size: "1024x1024",
-    providerOptions: { openai: { quality: "low", outputFormat: "jpeg" } }
+    providerOptions: { openai: { quality: "medium", outputFormat: "jpeg" } }
   });
   return new Uint8Array(image.uint8Array);
 }
