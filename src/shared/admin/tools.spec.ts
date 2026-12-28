@@ -22,12 +22,14 @@ import {
   getAgent
 } from "@dynamicagents/gates-core/agents";
 import { useStorageReset } from "@dynamicagents/gates-core/testing";
+import { FOO, FOO_ADMIN_ONLY } from "../../../test/helpers/foo.js";
 import { OPTIONS } from "../../../test/helpers/gate.js";
 
 useStorageReset();
 
 function deps(): AdminToolDeps {
   return {
+    adapter: FOO,
     options: OPTIONS,
     // Offline stub: pretend every endpoint serves a validly-signed card.
     verifyEndpoint: async (url) => ({
@@ -156,11 +158,11 @@ describe("admin tools: agents_create / agents_read", () => {
       name: "chan-agent",
       displayName: "Channeled"
     });
-    await agentsAllowChannel({
+    await agentsAllowChannel(d, {
       name: "chan-agent",
       channelId: "C_A"
     });
-    await agentsAllowChannel({
+    await agentsAllowChannel(d, {
       name: "chan-agent",
       channelId: "C_B"
     });
@@ -182,17 +184,20 @@ describe("admin tools: agents_create / agents_read", () => {
 
   it("rejects channel ops on a built-in, and on an agent that does not exist", async () => {
     expect(
-      await agentsAllowChannel({ name: "admin", channelId: "C_X" })
+      await agentsAllowChannel(deps(), { name: "admin", channelId: "C_X" })
     ).toHaveProperty("error");
     expect(
       await agentsRevokeChannel({ name: "admin", channelId: "C_X" })
     ).toHaveProperty("error");
     expect(
-      await agentsAllowChannel({ name: "no-such-agent", channelId: "C_X" })
+      await agentsAllowChannel(deps(), {
+        name: "no-such-agent",
+        channelId: "C_X"
+      })
     ).toHaveProperty("error");
   });
 
-  it("rejects agents_allow_channel for DM (onboarding) channels", async () => {
+  it("rejects agents_allow_channel for a DM, where the adapter has an onboarding agent", async () => {
     const d = deps();
     await agentsCreate(d, {
       name: "dm-guard-agent",
@@ -201,11 +206,26 @@ describe("admin tools: agents_create / agents_read", () => {
       notifyOn: "mention"
     });
     expect(
-      await agentsAllowChannel({
+      await agentsAllowChannel(d, {
+        name: "dm-guard-agent",
+        channelId: "private-7"
+      })
+    ).toHaveProperty("error");
+    // An id is a DM when the adapter says so, and only then.
+    expect(
+      await agentsAllowChannel(d, {
         name: "dm-guard-agent",
         channelId: "DABC123"
       })
-    ).toHaveProperty("error");
+    ).toMatchObject({ ok: true });
+
+    // With no onboarding agent there is nothing to reserve one for.
+    expect(
+      await agentsAllowChannel(
+        { ...d, adapter: FOO_ADMIN_ONLY },
+        { name: "dm-guard-agent", channelId: "private-7" }
+      )
+    ).toMatchObject({ ok: true });
   });
 
   it("rejects agents_allow_channel for admin channels", async () => {
@@ -217,7 +237,7 @@ describe("admin tools: agents_create / agents_read", () => {
       notifyOn: "mention"
     });
     expect(
-      await agentsAllowChannel({
+      await agentsAllowChannel(d, {
         name: "admin-guard-agent",
         channelId: OPTIONS.adminChannelId
       })
@@ -531,7 +551,7 @@ describe("admin tools: card-signing verification + pin (TOFU)", () => {
   function depsWith(
     verifyEndpoint: AdminToolDeps["verifyEndpoint"]
   ): AdminToolDeps {
-    return { options: OPTIONS, verifyEndpoint };
+    return { adapter: FOO, options: OPTIONS, verifyEndpoint };
   }
 
   it("persists the verified signing pin on register", async () => {
@@ -647,7 +667,7 @@ describe("admin tools: derive displayName from card (iconUrl is never card-sourc
   function depsWith(
     verifyEndpoint: AdminToolDeps["verifyEndpoint"]
   ): AdminToolDeps {
-    return { options: OPTIONS, verifyEndpoint };
+    return { adapter: FOO, options: OPTIONS, verifyEndpoint };
   }
 
   it("uses card name as displayName and leaves iconUrl unset at register", async () => {
@@ -691,7 +711,7 @@ describe("admin tools: derive displayName from card (iconUrl is never card-sourc
     expect(row?.displayName).toBe("My Override");
   });
 
-  it("rejects an admin-supplied displayName with a channel-wide mention", async () => {
+  it("rejects an admin-supplied displayName the adapter refuses, in its words", async () => {
     const d = depsWith(async (url) => ({
       pin: {
         cardSigningJku: "https://bcast.example.com/.well-known/jwks.json",
@@ -701,27 +721,27 @@ describe("admin tools: derive displayName from card (iconUrl is never card-sourc
       endpoint: url
     }));
     const created = (await agentsCreate(d, {
-      name: "broadcast-name-agent",
-      displayName: "<!here> Helper",
+      name: "refused-name-agent",
+      displayName: "*all* Helper",
       a2aEndpoint: "https://bcast.example.com/a2a",
       tenantId: "main",
       notifyOn: "mention"
     })) as { error?: string };
-    expect(created.error).toContain("channel-wide mention");
-    expect(await getAgent("broadcast-name-agent")).toBeNull();
+    expect(created.error).toBe("A name cannot call *all*.");
+    expect(await getAgent("refused-name-agent")).toBeNull();
 
     await agentsCreate(d, {
-      name: "broadcast-name-agent",
+      name: "refused-name-agent",
       a2aEndpoint: "https://bcast.example.com/a2a",
       tenantId: "main",
       notifyOn: "mention"
     });
     const updated = (await agentsUpdate(d, {
-      name: "broadcast-name-agent",
-      displayName: "@channel"
+      name: "refused-name-agent",
+      displayName: "*all*"
     })) as { error?: string };
-    expect(updated.error).toContain("channel-wide mention");
-    expect((await getAgent("broadcast-name-agent"))?.displayName).toBe(
+    expect(updated.error).toBe("A name cannot call *all*.");
+    expect((await getAgent("refused-name-agent"))?.displayName).toBe(
       "From Card"
     );
   });
@@ -995,7 +1015,7 @@ describe("admin tools: self_set_avatar", () => {
 
 describe("admin tools: self_set_display_name", () => {
   it("records the admin display name", async () => {
-    const res = (await selfSetDisplayName({
+    const res = (await selfSetDisplayName(deps(), {
       displayName: "  Ops Bot  "
     })) as { ok?: boolean; displayName?: string };
     expect(res.ok).toBe(true);
@@ -1004,28 +1024,25 @@ describe("admin tools: self_set_display_name", () => {
   });
 
   it("rejects an empty display name", async () => {
-    expect(await selfSetDisplayName({ displayName: "   " })).toHaveProperty(
-      "error"
-    );
+    expect(
+      await selfSetDisplayName(deps(), { displayName: "   " })
+    ).toHaveProperty("error");
   });
 
   it("rejects a name that is nothing once cleaned, and keeps the current one", async () => {
-    await selfSetDisplayName({ displayName: "Ops Bot" });
+    await selfSetDisplayName(deps(), { displayName: "Ops Bot" });
 
     expect(
-      await selfSetDisplayName({ displayName: "\u0000\u0007" })
+      await selfSetDisplayName(deps(), { displayName: "\u0000\u0007" })
     ).toHaveProperty("error");
     expect((await getAgent("admin"))?.displayName).toBe("Ops Bot");
   });
 
-  it("rejects a display name carrying a channel-wide mention, either spelling", async () => {
-    for (const displayName of ["Ops <!channel> Bot", "Ops @here Bot"]) {
-      const res = (await selfSetDisplayName({ displayName })) as {
-        error?: string;
-      };
-      expect(res.error).toContain("channel-wide mention");
-      expect((await getAgent("admin"))?.displayName).toBeNull();
-    }
+  it("rejects a display name the adapter refuses, in its words", async () => {
+    expect(
+      await selfSetDisplayName(deps(), { displayName: "Ops *all* Bot" })
+    ).toEqual({ error: "A name cannot call *all*." });
+    expect((await getAgent("admin"))?.displayName).toBeNull();
   });
 });
 

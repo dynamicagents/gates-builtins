@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   directoryAgents,
   directoryHealth,
@@ -7,10 +7,9 @@ import {
 import { registerAgent, updateAgent } from "@dynamicagents/gates-core/agents";
 import { useStorageReset } from "@dynamicagents/gates-core/testing";
 import { testEnv } from "../../../test/helpers/env.js";
+import { FOO } from "../../../test/helpers/foo.js";
 
 useStorageReset();
-
-afterEach(() => vi.restoreAllMocks());
 
 type AgentList = {
   agents: Array<{ name: string; kind: string; displayName: string | null }>;
@@ -81,21 +80,19 @@ describe("onboarding tools: directory_read health", () => {
 });
 
 describe("onboarding tools: buildOnboardingTools", () => {
-  it("exposes directory_read and trigger_reconcile tools", () => {
-    expect(Object.keys(buildOnboardingTools(testEnv))).toEqual([
+  it("is the directory, and what the adapter adds", () => {
+    expect(Object.keys(buildOnboardingTools({}, testEnv))).toEqual([
+      "directory_read"
+    ]);
+    expect(Object.keys(buildOnboardingTools(FOO.onboarding, testEnv))).toEqual([
       "directory_read",
-      "trigger_reconcile"
+      "foo_refresh"
     ]);
   });
 
-  it("trigger_reconcile starts the workflow for anyone who can DM the concierge", async () => {
-    vi.spyOn(testEnv.RECONCILE_WORKFLOW, "create").mockResolvedValue({
-      id: "wf-real"
-    } as WorkflowInstance);
-    const { trigger_reconcile } = buildOnboardingTools(testEnv);
-    const result = await (
-      trigger_reconcile as unknown as { execute: () => Promise<unknown> }
-    ).execute();
-    expect(result).toMatchObject({ triggered: true, instanceId: "wf-real" });
+  it("hands the adapter the gate's bindings", () => {
+    const build = vi.fn(() => ({}));
+    buildOnboardingTools({ tools: { build, changes: "" } }, testEnv);
+    expect(build).toHaveBeenCalledWith(testEnv);
   });
 });

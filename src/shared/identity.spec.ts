@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { FOO, FOO_ADMIN_ONLY } from "../../test/helpers/foo.js";
 import {
   adminIdentity,
   callerKeyOf,
@@ -19,8 +20,8 @@ describe("the built-in identities", () => {
       name: "admin",
       kind: "local"
     });
-    expect(onboardingIdentity("D123")).toEqual({
-      key: "onboarding:D123",
+    expect(onboardingIdentity("private-123")).toEqual({
+      key: "onboarding:private-123",
       name: "onboarding",
       kind: "local"
     });
@@ -28,7 +29,9 @@ describe("the built-in identities", () => {
 
   it("reads each key back, and nothing else", () => {
     expect(isAdminKey("admin")).toBe(true);
-    expect(onboardingChannelOf("onboarding:D123")).toBe("D123");
+    expect(onboardingChannelOf("onboarding:private-123", FOO)).toBe(
+      "private-123"
+    );
 
     // By equality, not by shape: gates-core verifies a card as
     // `admin:registration`, and that is not the admin.
@@ -40,26 +43,34 @@ describe("the built-in identities", () => {
       "admin:registration",
       "admin:0:admin",
       "remote:admin",
-      "onboarding:D123"
+      "onboarding:private-123"
     ]) {
       expect(isAdminKey(key)).toBe(false);
     }
     for (const key of [
       undefined,
       "onboarding:",
-      "onboarding:U123",
-      "onboarding:D_1",
-      "onboarding:d123",
+      "onboarding:space-123",
+      "onboarding:private-",
+      "onboarding:onboarding:private-123",
+      "remote:private-123",
+      "private-123",
+      // Slack's, which is nobody's on this adapter.
+      "onboarding:D123",
       "admin"
     ]) {
-      expect(onboardingChannelOf(key)).toBeNull();
+      expect(onboardingChannelOf(key, FOO)).toBeNull();
     }
+    // A gate with no onboarding agent has no key of its.
+    expect(
+      onboardingChannelOf("onboarding:private-123", FOO_ADMIN_ONLY)
+    ).toBeNull();
   });
 
   it("reads the key out of the scope agents-core serves an object under", () => {
     expect(callerKeyOf("https://gw.example.com#admin")).toBe("admin");
-    expect(callerKeyOf("https://gw.example.com#onboarding:D123")).toBe(
-      "onboarding:D123"
+    expect(callerKeyOf("https://gw.example.com#onboarding:private-123")).toBe(
+      "onboarding:private-123"
     );
 
     // The first `#` is the boundary: an origin cannot hold one, so a key that
@@ -78,30 +89,36 @@ describe("the built-in identities", () => {
 
 describe("isBuiltinIdentity", () => {
   it("accepts the identity minted for that tenant", () => {
-    expect(isBuiltinIdentity("admin", adminIdentity())).toBe(true);
-    expect(isBuiltinIdentity("onboarding", onboardingIdentity("D9"))).toBe(
-      true
-    );
+    expect(isBuiltinIdentity("admin", adminIdentity(), FOO)).toBe(true);
+    expect(
+      isBuiltinIdentity("onboarding", onboardingIdentity("private-9"), FOO)
+    ).toBe(true);
   });
 
   it("refuses a remote agent's identity, even one keyed like a built-in", () => {
     // What a remote row registered against this origin with tenant `admin`
     // would carry: a real gate token, but `kind: "remote"`.
     expect(
-      isBuiltinIdentity("admin", { ...adminIdentity(), kind: "remote" })
+      isBuiltinIdentity("admin", { ...adminIdentity(), kind: "remote" }, FOO)
     ).toBe(false);
     expect(
-      isBuiltinIdentity("admin", {
-        key: "remote:evil",
-        name: "evil",
-        kind: "remote"
-      })
+      isBuiltinIdentity(
+        "admin",
+        {
+          key: "remote:evil",
+          name: "evil",
+          kind: "remote"
+        },
+        FOO
+      )
     ).toBe(false);
   });
 
   it("refuses one tenant's identity on the other", () => {
-    expect(isBuiltinIdentity("onboarding", adminIdentity())).toBe(false);
-    expect(isBuiltinIdentity("admin", onboardingIdentity("D9"))).toBe(false);
+    expect(isBuiltinIdentity("onboarding", adminIdentity(), FOO)).toBe(false);
+    expect(
+      isBuiltinIdentity("admin", onboardingIdentity("private-9"), FOO)
+    ).toBe(false);
   });
 
   it("refuses the key the card verifier signs with", () => {
@@ -109,27 +126,35 @@ describe("isBuiltinIdentity", () => {
     // card. It is deliberately not the admin's key, so even if such a token were
     // somehow aimed at this gate's own tenants it would stop here.
     expect(
-      isBuiltinIdentity("admin", {
-        key: "admin:registration",
-        name: "admin",
-        kind: "admin"
-      })
+      isBuiltinIdentity(
+        "admin",
+        {
+          key: "admin:registration",
+          name: "admin",
+          kind: "admin"
+        },
+        FOO
+      )
     ).toBe(false);
     expect(
-      isBuiltinIdentity("admin", {
-        key: "admin:registration",
-        name: "admin",
-        kind: "local"
-      })
+      isBuiltinIdentity(
+        "admin",
+        {
+          key: "admin:registration",
+          name: "admin",
+          kind: "local"
+        },
+        FOO
+      )
     ).toBe(false);
   });
 
   it("refuses a missing or malformed key, and a missing kind", () => {
-    expect(isBuiltinIdentity("admin", { kind: "local" })).toBe(false);
-    expect(isBuiltinIdentity("admin", { kind: "local", key: "admin:" })).toBe(
-      false
-    );
-    expect(isBuiltinIdentity("admin", { key: "admin" })).toBe(false);
-    expect(isBuiltinIdentity("admin", {})).toBe(false);
+    expect(isBuiltinIdentity("admin", { kind: "local" }, FOO)).toBe(false);
+    expect(
+      isBuiltinIdentity("admin", { kind: "local", key: "admin:" }, FOO)
+    ).toBe(false);
+    expect(isBuiltinIdentity("admin", { key: "admin" }, FOO)).toBe(false);
+    expect(isBuiltinIdentity("admin", {}, FOO)).toBe(false);
   });
 });

@@ -1,13 +1,22 @@
 # @dynamicagents/gates-builtins
 
-The agents a Dynamic Agents gate comes with, hosted in the gate's own Worker. Which
-ones a gate has depends on its adapter, so each adapter's are their own subpath, and a
-gate's bundle holds only those. There is no root export.
+The agents a Dynamic Agents gate comes with, hosted in the gate's own Worker:
 
-| subpath           | built-in agents                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------- |
-| `./slack`         | **Agents Admin**, which manages the gate's agents from the admin channel, and **onboarding**, in every DM |
-| `./slack/testing` | what a gate's specs drive the two with: a scripted model and a stubbed Slack                              |
+- **Agents Admin** manages the gate's agents, from the admin channel. Every gate has it.
+- **Onboarding** answers whoever writes to the gate directly. A gate has it when its
+  adapter does.
+
+The agents are the same on every gate. What an adapter changes in them, or adds to them,
+is its own subpath, named after the adapter as in
+[`@dynamicagents/gates-adapters`](https://github.com/dynamicagents/gates-adapters). There
+is no root export.
+
+| subpath            | who imports it            | what it is                                                            |
+| ------------------ | ------------------------- | --------------------------------------------------------------------- |
+| `./slack`          | a gate on Slack           | both agents, with Slack's part filled in. A Slack gate needs no other |
+| `./slack/testing`  | its specs                 | the agents on a scripted model, and a stubbed Slack                   |
+| `./shared`         | an adapter of your own    | the agents, and `createBuiltins` to give your adapter's part to       |
+| `./shared/testing` | the specs of a gate on it | the agents on a scripted model                                        |
 
 They run on [`@dynamicagents/agents-core`](https://github.com/dynamicagents/agents-core)
 and its `think` harness, and the gate calls them as it calls any other agent, over A2A
@@ -25,9 +34,9 @@ in it shares that copy.
 
 ## Slack
 
-`slackBuiltins` is what a Slack gate passes to gates-core's `createGate`. Call both
-once, at the top level of the Worker's entry module, because every Workflow and Durable
-Object loads that module too:
+`slackBuiltins` is what a Slack gate passes to gates-core's `createGate`: both agents,
+always. Call the two functions once, at the top level of the Worker's entry module,
+because every Workflow and Durable Object loads that module too:
 
 ```ts
 import { env } from "cloudflare:workers";
@@ -166,6 +175,49 @@ On the gate's own address, beside gates-core's routes and Slack's:
 | `/.well-known/agent-card.json` | a card that says which agents are here                        |
 | `/icons/…`                     | the avatars Agents Admin generates                            |
 | `/a/…`                         | the documents they write, each at a signed link that runs out |
+
+## An adapter of your own
+
+An adapter you wrote for gates-core gets these agents too. Say what it changes in them,
+in a function of its own beside it, as `slackBuiltins` is beside `slackAdapter`:
+
+```ts
+import type { GateBuiltins } from "@dynamicagents/gates-core";
+import {
+  createBuiltins,
+  type BuiltinConfig,
+  type BuiltinsAdapter,
+  type BuiltinsConfig
+} from "@dynamicagents/gates-builtins/shared";
+
+const fooBuiltinsAdapter: BuiltinsAdapter<Env> = {
+  // The platform, as the agents' souls and tools name it.
+  words: { platform: "Bar", workspace: "Bar space" },
+  // The same function the adapter gives gates-core.
+  sanitize: sanitizeBarText,
+  // Why a display name somebody chose is refused, or null.
+  refuseDisplayName: (name) =>
+    name.includes("@all") ? "A display name cannot mention @all." : null,
+  // Leave this out, and the gate has Agents Admin alone.
+  onboarding: {
+    isDirectMessage: (channelId) => /^private-[0-9]+$/.test(channelId),
+    linkChannel: (channelId) => `[[${channelId}]]`
+  }
+};
+
+interface FooBuiltinsConfig extends Omit<BuiltinsConfig, "adapter"> {
+  onboarding: BuiltinConfig;
+}
+
+export function fooBuiltins(config: FooBuiltinsConfig): GateBuiltins<Env> {
+  return createBuiltins<Env>({ ...config, adapter: fooBuiltinsAdapter });
+}
+```
+
+[`src/shared/adapter.ts`](src/shared/adapter.ts) says what each member must do, and that
+onboarding may bring tools of its own. A gate then calls `fooBuiltins`, and exports the
+classes above from `./shared` and binds them: all of them, or without the `Onboarding…` ones
+when the adapter has no such agent.
 
 ## Testing a gate
 

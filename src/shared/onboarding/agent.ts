@@ -2,19 +2,25 @@ import type { DefinitionDefaults, Harness } from "@dynamicagents/agents-core";
 import { StepAgent } from "@dynamicagents/agents-core/agent";
 import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
 import type { ToolSet } from "ai";
-import { builtinsConfig } from "../config.js";
-import type { BuiltinsEnv } from "../env.js";
+import { builtinsConfig, configOf, onboardingAdapter } from "../config.js";
+import type { ObjectEnv } from "../env.js";
 import { BuiltinSession } from "../session.js";
 import { withAddition } from "../soul.js";
 import { onboardingSoul } from "./soul.js";
 import { buildOnboardingTools } from "./tools.js";
 
-/** Onboarding's conversation in one A2A context, with the directory tools. */
+/**
+ * Onboarding's conversation in one A2A context, with the directory tool and what the
+ * gate's adapter adds.
+ */
 export class OnboardingSession extends BuiltinSession {
   protected readonly tenant = "onboarding";
 
   override getTools(): ToolSet {
-    return { ...super.getTools(), ...buildOnboardingTools(this.env) };
+    return {
+      ...super.getTools(),
+      ...buildOnboardingTools(onboardingAdapter(), this.env)
+    };
   }
 }
 
@@ -24,14 +30,17 @@ export class OnboardingSession extends BuiltinSession {
  * A2A task and the sessions are agents-core's; this is its soul, a memory of the
  * person, and the session above.
  */
-export class OnboardingIdentity extends StepAgent<BuiltinsEnv> {
+export class OnboardingIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
   protected readonly auth = "api";
 
   protected definitionDefaults(): DefinitionDefaults {
-    const { options, onboarding } = builtinsConfig();
+    const { adapter, options } = builtinsConfig();
     return {
-      soul: withAddition(onboardingSoul(options), onboarding.addToSoul)
+      soul: withAddition(
+        onboardingSoul(options, adapter.words, onboardingAdapter()),
+        configOf("onboarding").addToSoul
+      )
     };
   }
 

@@ -4,8 +4,8 @@ import {
 } from "cloudflare:workers";
 import { vi } from "vitest";
 import type { SlackEnv } from "@dynamicagents/gates-adapters/slack";
-import { isDmChannel } from "../identity.js";
-import { eventually } from "./eventually.js";
+import { eventually } from "../../shared/testing/eventually.js";
+import { slackBuiltinsAdapter } from "../adapter.js";
 
 // The ambient types are the deploying gate's, which a published package cannot
 // name, so the two things read here are narrowed by hand.
@@ -97,7 +97,7 @@ export function stubSlack({
     posts,
     async say(channel, text) {
       const ts = `1700.${String(++sent).padStart(6, "0")}`;
-      const direct = isDmChannel(channel);
+      const direct = slackBuiltinsAdapter.onboarding.isDirectMessage(channel);
       const body = JSON.stringify({
         type: "event_callback",
         event_id: `Ev${crypto.randomUUID()}`,

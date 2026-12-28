@@ -1,5 +1,6 @@
 import type { GateIdentity, RemoteIdentity } from "@dynamicagents/g2a-protocol";
 import type { BuiltinAgent } from "@dynamicagents/gates-core";
+import type { BuiltinsAdapter } from "./adapter.js";
 
 /**
  * The identity the gate mints for a built-in tenant, and the one place its
@@ -22,8 +23,9 @@ import type { BuiltinAgent } from "@dynamicagents/gates-core";
 export const BUILTIN_KIND = "local";
 
 /**
- * The built-ins of a Slack gate, as it declares them. A name here is the one a
- * built-in shows until it is given another: the registry stores none for it.
+ * Every built-in there is, as a gate declares those its adapter has. A display name
+ * here is the one a built-in shows until it is given another: the registry stores
+ * none for it.
  */
 export const BUILTIN_AGENTS = [
   { name: "admin", displayName: "Agents Admin" },
@@ -32,7 +34,11 @@ export const BUILTIN_AGENTS = [
 
 export type BuiltinTenant = (typeof BUILTIN_AGENTS)[number]["name"];
 
-/** Whether an agent's name is a built-in's, which no registered agent may take. */
+/**
+ * Whether an agent's name is a built-in's, which no registered agent may take: on
+ * every gate, so that one whose adapter later gains that built-in has no agent in
+ * its place.
+ */
 export function isBuiltinName(name: string): boolean {
   return BUILTIN_AGENTS.some((agent) => agent.name === name);
 }
@@ -63,20 +69,16 @@ export function adminIdentity(): RemoteIdentity {
   };
 }
 
+/** What onboarding's keys start with. The rest is the direct-message channel's id. */
+const ONBOARDING_PREFIX = "onboarding:";
+
 export function onboardingIdentity(dmChannelId: string): RemoteIdentity {
   return {
-    key: `onboarding:${dmChannelId}`,
+    key: `${ONBOARDING_PREFIX}${dmChannelId}`,
     name: "onboarding",
     kind: BUILTIN_KIND
   };
 }
-
-/** Whether a Slack channel is a direct message: `D…`, where a channel is `C…` or `G…`. */
-export function isDmChannel(channelId: string): boolean {
-  return channelId.startsWith("D");
-}
-
-const ONBOARDING_KEY = /^onboarding:(D[A-Z0-9]+)$/;
 
 /** What agents-core joins a scope's two halves on, and the only copy of it here. */
 const SCOPE_SEPARATOR = "#";
@@ -112,19 +114,27 @@ export function isAdminKey(key: string | undefined): boolean {
   return key === ADMIN_KEY;
 }
 
-/** The direct-message channel an onboarding key names, or null for anything else. */
-export function onboardingChannelOf(key: string | undefined): string | null {
-  const m = key ? ONBOARDING_KEY.exec(key) : null;
-  return m ? m[1] : null;
+/**
+ * The direct-message channel an onboarding key names, or null for anything else. The
+ * adapter judges the channel, since only it knows how its platform writes one.
+ */
+export function onboardingChannelOf(
+  key: string | undefined,
+  { onboarding }: Pick<BuiltinsAdapter, "onboarding">
+): string | null {
+  if (!key?.startsWith(ONBOARDING_PREFIX)) return null;
+  const channelId = key.slice(ONBOARDING_PREFIX.length);
+  return onboarding?.isDirectMessage(channelId) ? channelId : null;
 }
 
 /** Whether a verified identity is one the gate minted for `tenant`. */
 export function isBuiltinIdentity(
   tenant: BuiltinTenant,
-  identity: GateIdentity
+  identity: GateIdentity,
+  adapter: Pick<BuiltinsAdapter, "onboarding">
 ): boolean {
   if (identity.kind !== BUILTIN_KIND) return false;
   return tenant === "admin"
     ? isAdminKey(identity.key)
-    : onboardingChannelOf(identity.key) !== null;
+    : onboardingChannelOf(identity.key, adapter) !== null;
 }

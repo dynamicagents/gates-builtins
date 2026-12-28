@@ -5,18 +5,18 @@ import {
   listChannelsForAgents,
   type AgentRow
 } from "@dynamicagents/gates-core/agents";
-import type { SlackEnv } from "@dynamicagents/gates-adapters/slack";
+import type { OnboardingAdapter } from "../adapter.js";
+import type { BuiltinsEnv } from "../env.js";
 import { shownName } from "../identity.js";
 
 /**
- * Onboarding concierge tools: one **read-only** `directory_read`, and a sync anyone
- * may ask for. `directory_read`'s operations:
+ * The tool every onboarding concierge has: one **read-only** `directory_read`, whose
+ * operations are:
  *   - `agents`: the agents a caller can reach, and the channels they live in
  *   - `health`: on-demand registry status
  *
- * The same for everyone: nothing here depends on who is asking, and there is no
- * deny. `directory_read` never writes, and `trigger_reconcile` only asks for a
- * sync the cron runs anyway.
+ * The same for everyone: nothing here depends on who is asking, there is no deny, and
+ * nothing is written. An adapter may add tools of its own (`../adapter.ts`).
  *
  * Logic is split from the AI-SDK wiring so it unit-tests without an LLM.
  */
@@ -81,23 +81,10 @@ async function directoryRead(args: DirectoryReadArgs): Promise<ToolResult> {
   }
 }
 
-/**
- * Start a reconcile run. Open to anyone who can DM the concierge: the run is
- * idempotent, and the cron starts the same one regardless.
- */
-export async function triggerReconcile(
-  env: Pick<SlackEnv, "RECONCILE_WORKFLOW">
-): Promise<ToolResult> {
-  const instance = await env.RECONCILE_WORKFLOW.create({});
-  return {
-    triggered: true,
-    instanceId: instance.id
-  };
-}
-
-/** Build the onboarding concierge's tool set. */
-export function buildOnboardingTools(
-  env: Pick<SlackEnv, "RECONCILE_WORKFLOW">
+/** The onboarding concierge's tool set: the directory, and what its adapter adds. */
+export function buildOnboardingTools<Env extends BuiltinsEnv>(
+  { tools }: Pick<OnboardingAdapter<Env>, "tools">,
+  env: Env
 ): ToolSet {
   return {
     directory_read: tool({
@@ -110,11 +97,6 @@ export function buildOnboardingTools(
       }),
       execute: (args) => directoryRead(args)
     }),
-    trigger_reconcile: tool({
-      description:
-        "Trigger an asynchronous reconcile workflow run, which refreshes the names of the workspace's people and channels.",
-      inputSchema: z.object({}),
-      execute: () => triggerReconcile(env)
-    })
+    ...tools?.build(env)
   };
 }

@@ -7,8 +7,9 @@ import {
 } from "@dynamicagents/gates-core/testing";
 import { testEnv } from "../../test/helpers/env.js";
 import { BUILTINS, OPTIONS, TEAM_ID } from "../../test/helpers/gate.js";
-import { adminSoul } from "./admin/soul.js";
-import { onboardingSoul } from "./onboarding/soul.js";
+import { adminSoul } from "../shared/admin/soul.js";
+import { onboardingSoul } from "../shared/onboarding/soul.js";
+import { slackBuiltinsAdapter } from "./adapter.js";
 import {
   SCRIPTED_REPLY,
   clearModelOffers,
@@ -19,13 +20,14 @@ import {
 } from "./testing/index.js";
 
 /**
- * The built-in agents, end to end: a signed Slack event to the host Worker, through
+ * A Slack gate's built-in agents, end to end: a signed Slack event to the host Worker, through
  * the gate, to the agent, and its reply back out to Slack. Only the model is
  * scripted. The gate's own behaviour is gates-core's and gates-adapters' to test;
  * here is that the built-ins work inside it.
  */
 
 const { adminChannelId, publicOrigin } = OPTIONS;
+const { words, onboarding } = slackBuiltinsAdapter;
 
 useStorageReset();
 
@@ -60,9 +62,11 @@ describe("the built-in agents", () => {
     // Each soul is the system prompt, with what its own gate says and what its
     // people added to it, and only to it.
     expect(offered("admin").system).toContain(
-      `${adminSoul(OPTIONS)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
+      `${adminSoul(OPTIONS, words)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
     );
-    expect(offered("onboarding").system).toContain(onboardingSoul(OPTIONS));
+    expect(offered("onboarding").system).toContain(
+      onboardingSoul(OPTIONS, words, onboarding)
+    );
     expect(offered("onboarding").system).not.toContain(heading);
     for (const { tools } of [offered("admin"), offered("onboarding")]) {
       // Every `definition_*` tool agents-core offers, less the ones that change it:
@@ -72,6 +76,7 @@ describe("the built-in agents", () => {
       ]);
       expect(tools).toContain("artifact_create");
     }
+    expect(offered("onboarding").tools).toContain("trigger_reconcile");
   }, 30_000);
 
   it("runs the admin's tools against the registry", async () => {

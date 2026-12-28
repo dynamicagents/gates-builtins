@@ -11,10 +11,13 @@ import type { BuiltinTenant } from "../identity.js";
 /** What a scripted built-in says when nothing in its script claims the turn. */
 export const SCRIPTED_REPLY = "stubbed agent reply";
 
-/** The turn's words, less the gate's `<turn>` wrapper and any leading mentions. */
+/**
+ * The turn's words, less the gate's `<turn>` wrapper and any leading mentions, which a
+ * platform writes `<@U0123>` or `@name`.
+ */
 function body(text: string): string {
   const inner = /^<turn\b[^>]*>([\s\S]*)<\/turn>$/.exec(text)?.[1] ?? text;
-  return inner.replace(/^(\s*<@[A-Z0-9]+>)+\s*/, "").trim();
+  return inner.replace(/^(\s*(<@[^>]+>|@\S+))+\s*/, "").trim();
 }
 
 function after(text: string, prefix: string): string | undefined {

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { SlackBuiltinsEnv } from "./env.js";
+import type { BuiltinsEnv } from "./env.js";
 
 /** An avatar stored in this object's key-value storage. */
 interface StoredIcon {
@@ -34,12 +34,12 @@ export function isIconPath(pathname: string): boolean {
 
 /**
  * The avatars the admin agent generates, in one instance ({@link AVATAR_STORE}),
- * served back over `/icons/…` so Slack can fetch an agent's `iconUrl`.
+ * served back over `/icons/…` so the platform can fetch an agent's `iconUrl`.
  *
  * Keep the instance name and the key layout as they are: changing either orphans
  * every avatar URL a deployed gate's registry holds.
  */
-export class AvatarStore extends DurableObject<SlackBuiltinsEnv> {
+export class AvatarStore extends DurableObject<BuiltinsEnv> {
   /**
    * Persist an avatar under `name`, keyed by its content hash, prune that
    * agent's index to the last {@link ICON_KEEP}, and return the key. A
@@ -98,6 +98,6 @@ export class AvatarStore extends DurableObject<SlackBuiltinsEnv> {
 const AVATAR_STORE = "avatars";
 
 /** The avatar store. */
-export function avatarStoreFor(env: SlackBuiltinsEnv) {
+export function avatarStoreFor(env: BuiltinsEnv) {
   return env.AvatarStore.get(env.AvatarStore.idFromName(AVATAR_STORE));
 }

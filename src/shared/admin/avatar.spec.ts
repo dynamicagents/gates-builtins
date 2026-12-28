@@ -11,14 +11,16 @@ afterEach(() => vi.restoreAllMocks());
 describe("buildAvatarPrompt", () => {
   it("names the admin it is for, and carries the caller's art direction", () => {
     const p = buildAvatarPrompt({
+      platform: "Bar",
       instructions: "friendly blue robot"
     });
+    expect(p).toContain("Bar avatar");
     expect(p).toContain("admin assistant");
     expect(p).toContain("friendly blue robot");
   });
 
   it("omits absent instructions without leaving a gap", () => {
-    const p = buildAvatarPrompt({});
+    const p = buildAvatarPrompt({ platform: "Bar" });
     expect(p).toContain("admin assistant");
     expect(p).not.toContain("undefined");
   });
@@ -27,10 +29,12 @@ describe("buildAvatarPrompt", () => {
 describe("buildAgentAvatarPrompt", () => {
   it("anchors on the display name when set, plus art direction", () => {
     const p = buildAgentAvatarPrompt({
+      platform: "Bar",
       agentName: "paint-agent",
       displayName: "Painter",
       instructions: "teal owl"
     });
+    expect(p).toContain("Bar avatar");
     expect(p).toContain("Painter");
     expect(p).toContain("teal owl");
     // Custom agents are NOT described as the "admin assistant".
@@ -38,7 +42,10 @@ describe("buildAgentAvatarPrompt", () => {
   });
 
   it("falls back to the machine name and omits absent instructions", () => {
-    const p = buildAgentAvatarPrompt({ agentName: "paint-agent" });
+    const p = buildAgentAvatarPrompt({
+      platform: "Bar",
+      agentName: "paint-agent"
+    });
     expect(p).toContain("paint-agent");
     expect(p).not.toContain("undefined");
   });

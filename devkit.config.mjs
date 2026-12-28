@@ -11,13 +11,13 @@ export default {
 
   exports: {
     /**
-     * `./slack/testing` is what a gate's specs drive its built-ins with. It is a
-     * subpath of its own precisely so it cannot enter a runtime graph.
+     * What a gate's specs drive its built-ins with. Subpaths of their own precisely
+     * so they cannot enter a runtime graph.
      */
-    realmExempt: ["./slack/testing"],
+    realmExempt: ["./shared/testing", "./slack/testing"],
 
-    // One subpath per adapter and no barrel, so a gate's bundle holds only the
-    // built-ins of the adapter it runs.
+    // One subpath per adapter, beside what they share, and no barrel, so a gate's
+    // bundle holds nothing of an adapter it does not run.
     forbidRootExport: true
   }
 };

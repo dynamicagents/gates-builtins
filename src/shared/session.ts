@@ -2,8 +2,8 @@ import type { ThinkModel, TurnConfig, TurnContext } from "@cloudflare/think";
 import { ThinkSessionAgent } from "@dynamicagents/agents-harnesses/think";
 import type { GatewayCorrelation } from "@dynamicagents/agents-harnesses/think/model";
 import type { LanguageModel, ToolSet } from "ai";
-import { builtinsConfig } from "./config.js";
-import type { BuiltinsEnv } from "./env.js";
+import { configOf } from "./config.js";
+import type { ObjectEnv } from "./env.js";
 import type { BuiltinTenant } from "./identity.js";
 import { agentModel, transientChatError, withReasoning } from "./model.js";
 
@@ -42,7 +42,7 @@ function withoutDefinitionEdits(tools: ToolSet): ToolSet {
  * of the tenant's identity, on the model the gate gives that built-in. A tenant
  * names itself and adds its tools.
  */
-export abstract class BuiltinSession extends ThinkSessionAgent<BuiltinsEnv> {
+export abstract class BuiltinSession extends ThinkSessionAgent<ObjectEnv> {
   /** Which built-in this is: whose model it runs, and what its calls are tagged with. */
   protected abstract readonly tenant: BuiltinTenant;
 
@@ -71,7 +71,7 @@ export abstract class BuiltinSession extends ThinkSessionAgent<BuiltinsEnv> {
   }
 
   #model(call: Omit<GatewayCorrelation, "agent">): LanguageModel {
-    const { id } = builtinsConfig()[this.tenant].model;
+    const { id } = configOf(this.tenant).model;
     return agentModel(
       this.env,
       { id, name: this.name },
@@ -81,7 +81,7 @@ export abstract class BuiltinSession extends ThinkSessionAgent<BuiltinsEnv> {
 
   /** The turn the think harness configures, at the model's reasoning effort. */
   override async beforeTurn(ctx: TurnContext): Promise<TurnConfig | void> {
-    const { effort } = builtinsConfig()[this.tenant].model;
+    const { effort } = configOf(this.tenant).model;
     return withReasoning(await super.beforeTurn(ctx), effort);
   }
 

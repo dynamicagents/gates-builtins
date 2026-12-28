@@ -1,9 +1,9 @@
 # AGENTS.md: working in `@dynamicagents/gates-builtins`
 
-The agents a gate built on `@dynamicagents/gates-core` comes with, one subpath per
-adapter. The only one so far is Slack's, under `./slack`: Agents Admin and onboarding.
-[`README.md`](README.md) covers how a deploying gate installs them. This file holds the
-rules for changing them.
+The agents a gate built on `@dynamicagents/gates-core` comes with: Agents Admin and
+onboarding. They are written once, in `src/shared/`, and each adapter's own part of them is
+a subpath named after it. The only one so far is `./slack`. [`README.md`](README.md) covers
+how a deploying gate installs them. This file holds the rules for changing them.
 
 **Read this with the workspace's `AGENTS.md`.** The rules that span the gate
 repositories live one level up, in `dev-gates`: where a change goes, the release order,
@@ -19,51 +19,74 @@ harness. gates-core and gates-adapters never import those, or every gate's core 
 follow the agent side's release train. This package is where the two sides meet, and it
 follows both.
 
-**Which built-ins a gate has is its adapter's to say.** A Slack gate always has both of
-its own, with no switch. Another adapter gets a subpath with whatever it needs, and
-imports nothing from `./slack`. `forbidRootExport` in
+---
+
+## What is shared, and what is an adapter's
+
+The words are gates-core's: an **adapter** is the code that connects a gate to a platform,
+and the **platform** is Slack itself. A subpath here, and what it exports, is named after
+the adapter: `gates-adapters/slack` has `slackAdapter`, and `gates-builtins/slack` has
+`slackBuiltins`.
+
+**`src/shared/` knows no adapter.** What one differs in, it says in a `BuiltinsAdapter`
+([`src/shared/adapter.ts`](src/shared/adapter.ts)): the platform's words, how a direct
+message is told and a channel is linked, which names are refused, and tools of its own. The
+`no-restricted-imports` rule in [`eslint.config.js`](eslint.config.js) keeps every adapter
+out of there, and its specs run on one that is nothing like Slack
+([`test/helpers/foo.ts`](test/helpers/foo.ts)), so a word or an id of Slack's left in fails.
+
+**A member is added for a difference an adapter has**, never for one it might have. A
+change every gate should get goes in `src/shared/`, with no member at all.
+
+**Which built-ins a gate has is its adapter's to say.** Every gate has Agents Admin, since
+gates-core requires it. It has onboarding when its adapter has an `onboarding` part, which
+Slack's always does, with no switch.
+
+**A gate imports one subpath.** `./slack` exports its function and the classes its gate
+declares, so `./shared` is for whoever writes an adapter. `forbidRootExport` in
 [`devkit.config.mjs`](devkit.config.mjs) fails a root barrel, so a gate's bundle holds
-only the built-ins of the adapter it runs.
+nothing of an adapter it does not run.
 
 ---
 
-## The Slack built-ins
+## The built-ins
 
-| area           | where                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| installing     | [`builtins.ts`](src/slack/builtins.ts) (`slackBuiltins`), [`config.ts`](src/slack/config.ts)                                              |
-| the endpoint   | [`worker.ts`](src/slack/worker.ts)                                                                                                        |
-| who is who     | [`identity.ts`](src/slack/identity.ts)                                                                                                    |
-| each agent     | [`admin/`](src/slack/admin/agent.ts), [`onboarding/`](src/slack/onboarding/agent.ts): its soul, its tools, its card and its three classes |
-| what is shared | [`host.ts`](src/slack/host.ts), [`session.ts`](src/slack/session.ts), [`model.ts`](src/slack/model.ts), [`soul.ts`](src/slack/soul.ts)    |
-| avatars        | [`avatar-store.ts`](src/slack/avatar-store.ts), [`admin/avatar.ts`](src/slack/admin/avatar.ts)                                            |
-| bindings       | [`env.ts`](src/slack/env.ts) (`SlackBuiltinsEnv`, on top of the adapter's `SlackEnv`)                                                     |
+| area             | where                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| installing       | [`builtins.ts`](src/shared/builtins.ts) (`createBuiltins`), [`config.ts`](src/shared/config.ts)                                                 |
+| the endpoint     | [`worker.ts`](src/shared/worker.ts)                                                                                                             |
+| who is who       | [`identity.ts`](src/shared/identity.ts)                                                                                                         |
+| each agent       | [`admin/`](src/shared/admin/agent.ts), [`onboarding/`](src/shared/onboarding/agent.ts): its soul, its tools, its card and its three classes     |
+| what both use    | [`host.ts`](src/shared/host.ts), [`session.ts`](src/shared/session.ts), [`model.ts`](src/shared/model.ts), [`soul.ts`](src/shared/soul.ts)      |
+| avatars          | [`avatar-store.ts`](src/shared/avatar-store.ts), [`admin/avatar.ts`](src/shared/admin/avatar.ts)                                                |
+| bindings         | [`env.ts`](src/shared/env.ts) (`BuiltinsEnv`)                                                                                                   |
+| Slack's own part | [`adapter.ts`](src/slack/adapter.ts), [`reconcile.ts`](src/slack/reconcile.ts) (onboarding's `trigger_reconcile`), [`env.ts`](src/slack/env.ts) |
 
 **Deployed gates hold data under these names, so none of them changes**: the Durable
-Object classes and their bindings, the identity keys (`admin`, `onboarding:{D…}`), the
-avatar store's instance name and key layout, and the paths in the README. A renamed
-class needs a migration in every gate's own `wrangler.jsonc`, and a changed key starts
-that agent's memory empty.
+Object classes and their bindings, the identity keys (`admin`, and `onboarding:` followed
+by the direct message's channel id), the avatar store's instance name and key layout, and
+the paths in the README. A renamed class needs a migration in every gate's own
+`wrangler.jsonc`, and a changed key starts that agent's memory empty.
 
 **The channel is the permission.** Whoever can post in the admin channel may use every
 one of the admin's tools, so no tool checks who is asking. What keeps the tools there is
 checked three times, and a change here keeps all three: gates-core mints the admin's
 identity for that channel only, the mounted tenant accepts no other
-([`worker.ts`](src/slack/worker.ts)), and the session refuses to build its tools on any
-other object ([`admin/agent.ts`](src/slack/admin/agent.ts)).
+([`worker.ts`](src/shared/worker.ts)), and the session refuses to build its tools on any
+other object ([`admin/agent.ts`](src/shared/admin/agent.ts)).
 
 **Nothing here is one gate's.** A soul, a tool description or a card says what the
 installed `options` say: the admin channel, the default deadline, the default context
 scope. The specs' gate ([`test/helpers/gate.ts`](test/helpers/gate.ts)) has defaults
 unlike the usual ones, so that text written for another gate fails.
 
-**A built-in cannot be rewritten from Slack.** Its session withholds the `definition_*`
-tools that change a soul, its skills or its servers
-([`session.ts`](src/slack/session.ts)), because the admin reads text other agents wrote.
+**A built-in cannot be rewritten by talking to it.** Its session withholds the
+`definition_*` tools that change a soul, its skills or its servers
+([`session.ts`](src/shared/session.ts)), because the admin reads text other agents wrote.
 `addToSoul` is the gate's code, and goes after the soul rather than in place of it.
 
 **Configuration is read when it is needed, never at import.** The Durable Object classes
-are constructed by the runtime, so they read `builtinsConfig()`, which `slackBuiltins`
+are constructed by the runtime, so they read `builtinsConfig()`, which `createBuiltins`
 fills as the entry module loads. `src/` never reads the ambient `env`: a class has its
 own, and passes on what a helper needs.
 
@@ -71,10 +94,11 @@ own, and passes on what a helper needs.
 
 ## The test kit is public
 
-[`src/slack/testing/`](src/slack/testing/index.ts) is published, because every gate's
-specs need it, `slack-gate`'s and those `create-dynamicagents` writes among them. Its
-exports are an API like the rest, and the scripted model's words (`tool:`, `ask:`,
-`boom`) are part of it.
+[`src/shared/testing/`](src/shared/testing/index.ts) has the agents on a scripted model, and
+[`src/slack/testing/`](src/slack/testing/index.ts) is that and a stubbed Slack. Both are
+published, because every gate's specs need one, `slack-gate`'s and those
+`create-dynamicagents` writes among them. Their exports are an API like the rest, and the
+scripted model's words (`tool:`, `ask:`, `boom`) are part of it.
 
 A gate's test Worker imports the kit for its classes, and `cloudflare:test` loads that
 Worker, so nothing in the kit imports `cloudflare:test` at the top of a module: in that

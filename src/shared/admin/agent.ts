@@ -4,8 +4,8 @@ import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
 import { verifyAgent } from "@dynamicagents/gates-core/agents";
 import type { ToolSet } from "ai";
 import { avatarStoreFor } from "../avatar-store.js";
-import { builtinsConfig } from "../config.js";
-import type { BuiltinsEnv } from "../env.js";
+import { builtinsConfig, configOf } from "../config.js";
+import type { ObjectEnv } from "../env.js";
 import { callerKeyOf, isAdminKey } from "../identity.js";
 import { BuiltinSession } from "../session.js";
 import { withAddition } from "../soul.js";
@@ -39,10 +39,12 @@ export class AdminSession extends BuiltinSession {
     // The session's own name is its context's hash; its caller key is the
     // identity's name, which is the scope the gate minted.
     assertAdminInstance(this.callerKey());
+    const { adapter, options } = builtinsConfig();
     return {
       ...super.getTools(),
       ...buildAdminTools({
-        options: builtinsConfig().options,
+        adapter,
+        options,
         verifyEndpoint: verifyAgent,
         generateImage: (prompt) => generateAvatar(this.env.AI, prompt),
         storeIcon: (img, name) =>
@@ -60,13 +62,18 @@ export class AdminSession extends BuiltinSession {
  * The job, the A2A task and the sessions are agents-core's. What is this agent is
  * its soul, a memory its conversations share, and the session above.
  */
-export class AdminIdentity extends StepAgent<BuiltinsEnv> {
+export class AdminIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
   protected readonly auth = "api";
 
   protected definitionDefaults(): DefinitionDefaults {
-    const { options, admin } = builtinsConfig();
-    return { soul: withAddition(adminSoul(options), admin.addToSoul) };
+    const { adapter, options } = builtinsConfig();
+    return {
+      soul: withAddition(
+        adminSoul(options, adapter.words),
+        configOf("admin").addToSoul
+      )
+    };
   }
 
   protected harness(): Harness {

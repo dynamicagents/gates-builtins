@@ -11,6 +11,8 @@ export interface GeneratedImage {
 }
 
 export interface AvatarPromptInput {
+  /** The platform the avatar is for, by its name. */
+  platform: string;
   /** Optional extra art direction from the admin/user (style, colors, motifs). */
   instructions?: string;
 }
@@ -21,7 +23,7 @@ export interface AvatarPromptInput {
  */
 export function buildAvatarPrompt(input: AvatarPromptInput): string {
   const base =
-    `A clean, modern square slack avatar for a team's Dynamic Agents ` +
+    `A clean, modern square ${input.platform} avatar for a team's Dynamic Agents ` +
     `admin assistant — a friendly, professional mascot or emblem. ` +
     `It must have a robot face or head, but not be a literal human.`;
   const direction = input.instructions?.trim();
@@ -31,13 +33,11 @@ export function buildAvatarPrompt(input: AvatarPromptInput): string {
   return [base, direction, style].filter(Boolean).join(" ");
 }
 
-export interface AgentAvatarPromptInput {
+export interface AgentAvatarPromptInput extends AvatarPromptInput {
   /** The custom agent's machine name (slug) — the fallback subject. */
   agentName: string;
   /** The agent's human display name, preferred as the avatar's subject when set. */
   displayName?: string | null;
-  /** Optional extra art direction from the admin/user (style, colors, motifs). */
-  instructions?: string;
 }
 
 /**
@@ -48,7 +48,7 @@ export interface AgentAvatarPromptInput {
 export function buildAgentAvatarPrompt(input: AgentAvatarPromptInput): string {
   const subject = input.displayName?.trim() || input.agentName;
   const base =
-    `A clean, modern square slack avatar for an AI assistant named "${subject}" — ` +
+    `A clean, modern square ${input.platform} avatar for an AI assistant named "${subject}" — ` +
     `a friendly, distinctive mascot or emblem representing this agent's persona.`;
   const direction = input.instructions?.trim();
   const style =
@@ -65,7 +65,7 @@ export async function generateAvatar(
   // FLUX.2 klein takes a multipart form input (not plain JSON). FormData doesn't
   // expose its serialized body or boundary, so we run it through a Response to get the
   // body stream + the Content-Type header (with boundary) the model needs to parse the
-  // fields. 512×512 is Slack's recommended avatar size.
+  // fields. 512×512 is the size Slack recommends; no adapter has needed another.
   //
   // NB: this call deliberately does NOT route through the AI Gateway. The gateway can't
   // carry a binary multipart body over the `AI` binding: it rejects a

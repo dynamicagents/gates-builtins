@@ -1,10 +1,6 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import {
-  hasSlackBroadcast,
-  sanitizeSlackText
-} from "@dynamicagents/gates-adapters/slack";
-import {
   CONTEXT_SCOPES,
   type ContextScope,
   type GateOptions
@@ -30,8 +26,9 @@ import {
   type NotifyOn,
   type VerifiedAgentCard
 } from "@dynamicagents/gates-core/agents";
+import type { BuiltinsAdapter } from "../adapter.js";
 import { duration } from "../duration.js";
-import { isBuiltinName, isDmChannel, shownName } from "../identity.js";
+import { isBuiltinName, shownName } from "../identity.js";
 import {
   buildAvatarPrompt,
   buildAgentAvatarPrompt,
@@ -58,6 +55,8 @@ import {
  * Tool *logic* is split from the AI-SDK wiring so it unit-tests without an LLM.
  */
 export interface AdminToolDeps {
+  /** How the gate's adapter names its platform, judges a name and tells a DM. */
+  adapter: BuiltinsAdapter;
   /** What the tools read of the gate's options: its address and its two defaults. */
   options: Pick<
     GateOptions,
@@ -121,25 +120,18 @@ async function present(a: AgentRow): Promise<ToolResult> {
 }
 
 /**
- * Reject a caller-chosen display name that carries a channel-wide mention, in
- * either spelling (`<!channel>` or a plain `@channel`). gates-core neutralizes one
- * in every name it stores, which is what keeps card-derived names free of it. Here
- * a person picked the name, and refusing beats silently storing one that reads
- * differently than they asked for.
- *
- * Channel-wide mentions are all this and gates-core guard against: a name is made safe
- * to render in Slack, and nothing more.
+ * Reject a display name the adapter refuses, such as one with a channel-wide mention.
+ * gates-core makes every name it stores safe, which is what covers the names cards
+ * give. Here a person picked the name, and refusing beats silently storing one that
+ * reads differently than they asked for.
  */
-function ensureNoBroadcastName(displayName?: string): ToolResult | null {
-  if (displayName !== undefined && hasSlackBroadcast(displayName)) {
-    return {
-      error:
-        "Display name cannot contain a channel-wide mention — @channel, @here, " +
-        "@everyone, or their <!channel> / <!subteam^…> form. They would notify " +
-        "everyone in the channel."
-    };
-  }
-  return null;
+function ensureUsableName(
+  { adapter }: AdminToolDeps,
+  displayName?: string
+): ToolResult | null {
+  const error =
+    displayName === undefined ? null : adapter.refuseDisplayName(displayName);
+  return error === null ? null : { error };
 }
 
 /**
@@ -237,7 +229,7 @@ export async function agentsCreate(
   deps: AdminToolDeps,
   args: AgentsCreateArgs
 ): Promise<ToolResult> {
-  const rejected = ensureNoBroadcastName(args.displayName);
+  const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
   const badDeadline = ensureValidDeadline(deps, args.taskDeadlineSeconds);
   if (badDeadline) return badDeadline;
@@ -293,7 +285,7 @@ export async function agentsUpdate(
   deps: AdminToolDeps,
   args: AgentsUpdateArgs
 ): Promise<ToolResult> {
-  const rejected = ensureNoBroadcastName(args.displayName);
+  const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
   const badDeadline = ensureValidDeadline(deps, args.taskDeadlineSeconds);
   if (badDeadline) return badDeadline;
@@ -359,11 +351,12 @@ export async function agentsUpdate(
 export type AgentsAllowChannelArgs = { name: string; channelId: string };
 
 export async function agentsAllowChannel(
+  { adapter }: AdminToolDeps,
   args: AgentsAllowChannelArgs
 ): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
-  if (isDmChannel(args.channelId)) {
+  if (adapter.onboarding?.isDirectMessage(args.channelId)) {
     return {
       error:
         "DM channels are reserved for the onboarding agent and cannot be assigned to custom agents."
@@ -402,6 +395,7 @@ export async function agentsRegenerateAvatar(
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
   const prompt = buildAgentAvatarPrompt({
+    platform: deps.adapter.words.platform,
     agentName: target.name,
     displayName: target.displayName,
     instructions: args.instructions
@@ -560,7 +554,10 @@ export async function selfSetAvatar(
   deps: AdminToolDeps,
   args: SelfSetAvatarArgs
 ): Promise<ToolResult> {
-  const prompt = buildAvatarPrompt({ instructions: args.instructions });
+  const prompt = buildAvatarPrompt({
+    platform: deps.adapter.words.platform,
+    instructions: args.instructions
+  });
   const result = await generateAndStoreIcon(deps, "admin", prompt);
   if ("error" in result) return result;
   await updateAgent("admin", { iconUrl: result.iconUrl });
@@ -574,14 +571,15 @@ export async function selfSetAvatar(
 export type SelfSetDisplayNameArgs = { displayName: string };
 
 export async function selfSetDisplayName(
+  deps: AdminToolDeps,
   args: SelfSetDisplayNameArgs
 ): Promise<ToolResult> {
-  const rejected = ensureNoBroadcastName(args.displayName);
+  const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
 
   // Judged as it will be stored: gates-core stores a name that sanitizes to nothing as
   // none at all, which would clear the current one and report success.
-  if (!sanitizeSlackText(args.displayName).trim())
+  if (!deps.adapter.sanitize(args.displayName).trim())
     return { error: "Display name cannot be empty." };
   const admin = await updateAgent("admin", { displayName: args.displayName });
   return {
@@ -596,6 +594,7 @@ export async function selfSetDisplayName(
 /** Build the admin's tool set. Every tool, on the one admin instance. */
 export function buildAdminTools(deps: AdminToolDeps): ToolSet {
   const { defaultTaskDeadlineSeconds, defaultContextScope } = deps.options;
+  const { platform } = deps.adapter.words;
   const defaultDeadline = duration(defaultTaskDeadlineSeconds);
   // Shared safety note appended to each agents_domains_* description.
   const domainsHelp =
@@ -669,7 +668,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
               "its long-term memory is separate, and shared by all of its " +
               "sessions. `agent`: one session across every channel the agent " +
               "is in. `channel`: one session per channel, shared by every " +
-              "thread in it. `thread`: one session per Slack thread, which a " +
+              `thread in it. \`thread\`: one session per ${platform} thread, which a ` +
               "later message in that thread always continues, even after the " +
               `agent has replied. Omit for the default, \`${defaultContextScope}\`.`
           )
@@ -679,8 +678,8 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
     agents_update: tool({
       description:
         "Change a custom agent's fields (display name, enabled, endpoint, " +
-        "notifyOn, taskDeadlineSeconds, contextScope). Built-in " +
-        "admin/onboarding agents cannot be modified.",
+        "notifyOn, taskDeadlineSeconds, contextScope). Built-in agents " +
+        "cannot be modified.",
       inputSchema: z.object({
         name: z.string(),
         displayName: z.string().optional(),
@@ -729,7 +728,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           .describe(
             "Change which messages share one session with this agent: " +
               "`agent` (one session across every channel), `channel` (one per " +
-              "channel, shared by its threads) or `thread` (one per Slack " +
+              `channel, shared by its threads) or \`thread\` (one per ${platform} ` +
               "thread), as agents_create describes. Omit to leave it " +
               "unchanged. It applies to tasks started after the change: a task " +
               "already open stays in its session. Sessions under the old scope " +
@@ -748,7 +747,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           .string()
           .describe("A channel id to make this agent routable in")
       }),
-      execute: (args) => agentsAllowChannel(args)
+      execute: (args) => agentsAllowChannel(deps, args)
     }),
     agents_revoke_channel: tool({
       description:
@@ -813,12 +812,12 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
       }),
       execute: (args) => agentsDomainsRemove(args)
     }),
-    // Self-service identity: the admin changes its OWN Slack presence.
+    // Self-service identity: the admin changes how it shows on the platform.
     // `self_set_avatar` needs the image seams (guarded at runtime);
     // `self_set_display_name` does not, so both are always registered.
     self_set_avatar: tool({
       description:
-        "Change your own avatar (the admin agent's Slack presence). " +
+        `Change your own avatar (the admin agent's ${platform} presence). ` +
         "AI-generates a new avatar, with any art direction you give it. " +
         "Takes effect on your next reply.",
       inputSchema: z.object({
@@ -833,12 +832,12 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
     }),
     self_set_display_name: tool({
       description:
-        "Change your own display name (the admin agent's Slack presence). " +
+        `Change your own display name (the admin agent's ${platform} presence). ` +
         "Takes effect on your next reply.",
       inputSchema: z.object({
         displayName: z.string().describe("The admin agent's new display name")
       }),
-      execute: (args) => selfSetDisplayName(args)
+      execute: (args) => selfSetDisplayName(deps, args)
     })
   };
 }
