@@ -11,10 +11,6 @@ describe("what the Slack adapter says about the built-ins", () => {
     }
   });
 
-  it("links a channel so that Slack shows its name", () => {
-    expect(onboarding.linkChannel("C0123456789")).toBe("<#C0123456789>");
-  });
-
   it("refuses a display name with a channel-wide mention, in either spelling", () => {
     for (const name of ["Ops <!channel> Bot", "Ops @here Bot", "@everyone"]) {
       expect(refuseDisplayName(name), name).toContain("channel-wide mention");

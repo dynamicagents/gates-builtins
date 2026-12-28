@@ -27,7 +27,7 @@ import {
  */
 
 const { adminChannelId, publicOrigin } = OPTIONS;
-const { platform, onboarding } = slackBuiltinsAdapter;
+const { platform } = slackBuiltinsAdapter;
 
 useStorageReset();
 useScriptedModels();
@@ -64,9 +64,7 @@ describe("the built-in agents", () => {
     expect(offered("admin").system).toContain(
       `${adminSoul(platform)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
     );
-    expect(offered("onboarding").system).toContain(
-      onboardingSoul(platform, onboarding.linkChannel(adminChannelId))
-    );
+    expect(offered("onboarding").system).toContain(onboardingSoul(platform));
     expect(offered("onboarding").system).not.toContain(heading);
     for (const { tools } of [offered("admin"), offered("onboarding")]) {
       // Every `definition_*` tool agents-core offers, less the ones that change it:

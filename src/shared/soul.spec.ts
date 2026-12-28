@@ -5,16 +5,10 @@ import { withAddition } from "./soul.js";
 
 describe("the souls", () => {
   it("name the platform as the adapter does", () => {
-    for (const soul of [adminSoul("Bar"), onboardingSoul("Bar", "")]) {
+    for (const soul of [adminSoul("Bar"), onboardingSoul("Bar")]) {
       expect(soul).toContain("You are Dynamic Agents, a Bar app");
       expect(soul).toContain("interactions happen through Bar");
     }
-  });
-
-  it("have onboarding link the admin channel as it is given", () => {
-    expect(onboardingSoul("Bar", "[[space-1]]")).toContain(
-      "There is one admin channel, [[space-1]];"
-    );
   });
 });
 

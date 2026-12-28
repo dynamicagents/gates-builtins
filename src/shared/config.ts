@@ -1,4 +1,4 @@
-import type { BuiltinsAdapter, OnboardingAdapter } from "./adapter.js";
+import type { BuiltinsAdapter } from "./adapter.js";
 import type { BuiltinTenant } from "./identity.js";
 
 /**
@@ -81,15 +81,7 @@ export function builtinsConfig(): BuiltinsConfig {
 
 /** What the gate decided about one of its built-ins. Throws for one it hasn't got. */
 export function configOf(tenant: BuiltinTenant): BuiltinConfig {
-  return present(builtinsConfig()[tenant], tenant);
-}
-
-/** The adapter's part of the onboarding agent. Throws on a gate without one. */
-export function onboardingAdapter(): OnboardingAdapter {
-  return present(builtinsConfig().adapter.onboarding, "onboarding");
-}
-
-function present<T>(value: T | undefined, tenant: BuiltinTenant): T {
-  if (!value) throw new Error(`this gate has no ${tenant} agent`);
-  return value;
+  const config = builtinsConfig()[tenant];
+  if (!config) throw new Error(`this gate has no ${tenant} agent`);
+  return config;
 }

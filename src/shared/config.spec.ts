@@ -18,8 +18,7 @@ describe("the built-ins' configuration", () => {
 
   it("has an onboarding agent when the adapter does, and only then", async () => {
     vi.resetModules();
-    const { configOf, installConfig, onboardingAdapter } =
-      await import("./config.js");
+    const { configOf, installConfig } = await import("./config.js");
     const { admin, onboarding } = BUILTINS;
 
     expect(() => installConfig({ adapter: FOO, admin })).toThrow(
@@ -36,7 +35,6 @@ describe("the built-ins' configuration", () => {
     installConfig({ adapter: FOO_ADMIN_ONLY, admin });
     expect(configOf("admin")).toBe(admin);
     expect(() => configOf("onboarding")).toThrow(/no onboarding agent/);
-    expect(() => onboardingAdapter()).toThrow(/no onboarding agent/);
   });
 
   it("takes an effort with an OpenAI model and with no other", () => {

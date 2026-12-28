@@ -1,9 +1,8 @@
 import type { DefinitionDefaults, Harness } from "@dynamicagents/agents-core";
 import { StepAgent } from "@dynamicagents/agents-core/agent";
 import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
-import { gateOptions } from "@dynamicagents/gates-core/agents";
 import type { ToolSet } from "ai";
-import { builtinsConfig, configOf, onboardingAdapter } from "../config.js";
+import { builtinsConfig, configOf } from "../config.js";
 import type { BuiltinsEnv, ObjectEnv } from "../env.js";
 import { BuiltinHost } from "../host.js";
 import { BuiltinSession } from "../session.js";
@@ -30,13 +29,9 @@ export class OnboardingIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
 
   protected definitionDefaults(): DefinitionDefaults {
-    const { adminChannelId } = gateOptions();
     return {
       soul: withAddition(
-        onboardingSoul(
-          builtinsConfig().adapter.platform,
-          onboardingAdapter().linkChannel(adminChannelId)
-        ),
+        onboardingSoul(builtinsConfig().adapter.platform),
         configOf("onboarding").addToSoul
       )
     };

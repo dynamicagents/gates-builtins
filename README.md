@@ -101,10 +101,11 @@ export default {
 - **`addToSoul`** is optional text for the end of that agent's soul, which is its system
   prompt, under the heading "From the people who run this gate". It adds and never
   replaces, because the soul also explains the agent's tools. Nobody can change it from
-  Slack.
+  Slack. Onboarding's is the place to say how to reach the admins: it sends people to
+  "the admin channel" without naming it, since most of them can't see a private one.
 
-The rest they read from the `options` `createGate` is given. They tell people the gate's
-admin channel and its defaults, and take tokens from its address alone, so a gate needs no
+The rest they read from the `options` `createGate` is given: the defaults they tell
+people, and the gate's own address, the only one they take tokens from. So a gate needs no
 `GATE_ORIGINS`.
 
 ### What you bind
@@ -195,8 +196,7 @@ const fooBuiltinsAdapter: BuiltinsAdapter = {
     name.includes("@all") ? "A display name cannot mention @all." : null,
   // Leave this out, and the gate has Agents Admin alone.
   onboarding: {
-    isDirectMessage: (channelId) => /^private-[0-9]+$/.test(channelId),
-    linkChannel: (channelId) => `[[${channelId}]]`
+    isDirectMessage: (channelId) => /^private-[0-9]+$/.test(channelId)
   }
 };
 

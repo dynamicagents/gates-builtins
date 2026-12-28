@@ -35,7 +35,4 @@ export interface OnboardingAdapter {
    * onboarding's memory is kept under, and this is all that judges that key.
    */
   isDirectMessage(channelId: string): boolean;
-
-  /** A channel, written so that people read its name: `<#C0123456789>` on Slack. */
-  linkChannel(channelId: string): string;
 }

@@ -19,7 +19,6 @@ export const slackBuiltinsAdapter = {
       : null,
 
   onboarding: {
-    isDirectMessage: (channelId) => DIRECT_MESSAGE.test(channelId),
-    linkChannel: (channelId) => `<#${channelId}>`
+    isDirectMessage: (channelId) => DIRECT_MESSAGE.test(channelId)
   }
 } satisfies BuiltinsAdapter;

@@ -77,10 +77,10 @@ describe("what the built-ins' models are told", () => {
       }),
       ...onboardingTools
     };
-    const { platform, onboarding } = FOO;
+    const { platform } = FOO;
     const told = [
       adminSoul(platform),
-      onboardingSoul(platform, onboarding.linkChannel("space-1")),
+      onboardingSoul(platform),
       avatarPrompt(platform, "an assistant"),
       ...(await Promise.all(
         Object.entries(tools).map(
