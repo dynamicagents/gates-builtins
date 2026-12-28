@@ -4,7 +4,8 @@ The agents a Dynamic Agents gate comes with, hosted in the gate's own Worker:
 
 - **Agents Admin** manages the gate's agents, from the admin channel. Every gate has it.
 - **Onboarding** answers whoever writes to the gate directly. A gate has it when its
-  adapter does.
+  adapter does. Each direct message is one conversation, carried on whenever that person
+  writes, and it keeps nothing outside it.
 
 The agents are the same on every gate. What an adapter changes in them is its own subpath, named after the adapter as in
 [`@dynamicagents/gates-adapters`](https://github.com/dynamicagents/gates-adapters). There

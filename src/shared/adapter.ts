@@ -32,7 +32,7 @@ export interface OnboardingAdapter {
    * id: onboarding answers there and nowhere else.
    *
    * It must refuse every string that is not such an id. The id is half of the key
-   * onboarding's memory is kept under, and this is all that judges that key.
+   * onboarding's conversation is kept under, and this is all that judges that key.
    */
   isDirectMessage(channelId: string): boolean;
 }

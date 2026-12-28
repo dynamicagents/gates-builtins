@@ -66,15 +66,49 @@ describe("the built-in agents", () => {
     );
     expect(offered("onboarding").system).toContain(onboardingSoul(platform));
     expect(offered("onboarding").system).not.toContain(heading);
-    for (const { tools } of [offered("admin"), offered("onboarding")]) {
-      // Every `definition_*` tool agents-core offers, less the ones that change it:
-      // a tool it adds or renames lands here.
-      expect(tools.filter((name) => name.startsWith("definition_"))).toEqual([
-        "definition_read"
-      ]);
-      expect(tools).toContain("artifact_create");
-    }
-    expect(offered("onboarding").tools).toContain("directory_read");
+    const { tools } = offered("admin");
+    // Every `definition_*` tool agents-core offers, less the ones that change it:
+    // a tool it adds or renames lands here.
+    expect(tools.filter((name) => name.startsWith("definition_"))).toEqual([
+      "definition_read"
+    ]);
+    // `set_context` writes its memory, the one block of a prompt marked writable.
+    expect(tools).toEqual(
+      expect.arrayContaining(["artifact_create", "set_context"])
+    );
+    expect(offered("admin").system).toContain("[writable]");
+    expect(offered("onboarding").system).not.toContain("[writable]");
+    // All of onboarding's: no memory, no files, no documents.
+    expect([...offered("onboarding").tools].sort()).toEqual([
+      "ask_user",
+      "directory_read",
+      "search_history"
+    ]);
+  }, 30_000);
+
+  it("keeps one conversation per DM, whatever the gate's default scope", async () => {
+    expect(OPTIONS.defaultContextScope).toBe("thread");
+    const search = 'tool:search_history {"query":"apricot"}';
+
+    await slack.say("D0PERSON", "I run the apricot team");
+    await eventually(() => slack.posts.length === 1);
+    await slack.say("D0PERSON", search);
+    await eventually(() => slack.posts.length === 2);
+    expect(slack.posts[1].text).toContain("I run the apricot team");
+
+    await slack.say("D0OTHER", search);
+    await eventually(() => slack.posts.length === 3);
+    expect(slack.posts[2]).toMatchObject({ channel: "D0OTHER" });
+    expect(slack.posts[2].text).not.toContain("I run");
+  }, 30_000);
+
+  it("runs no tool in a DM that onboarding is not offered", async () => {
+    await slack.say(
+      "D0PERSON",
+      'tool:artifact_create {"title":"Plan","content":"the plan body"}'
+    );
+    await eventually(() => slack.posts.length === 1);
+    expect(slack.posts[0].text).not.toContain("/a/document/");
   }, 30_000);
 
   it("runs the admin's tools against the registry", async () => {

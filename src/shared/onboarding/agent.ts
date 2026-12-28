@@ -1,6 +1,13 @@
+import type { TurnConfig, TurnContext } from "@cloudflare/think";
 import type { DefinitionDefaults, Harness } from "@dynamicagents/agents-core";
-import { StepAgent } from "@dynamicagents/agents-core/agent";
-import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
+import {
+  ASK_USER_TOOL_NAME,
+  StepAgent
+} from "@dynamicagents/agents-core/agent";
+import {
+  SEARCH_HISTORY_TOOL_NAME,
+  thinkHarness
+} from "@dynamicagents/agents-harnesses/think";
 import type { ToolSet } from "ai";
 import { builtinsConfig, configOf } from "../config.js";
 import type { BuiltinsEnv, ObjectEnv } from "../env.js";
@@ -10,23 +17,44 @@ import { withAddition } from "../soul.js";
 import { onboardingSoul } from "./soul.js";
 import { onboardingTools } from "./tools.js";
 
-/** Onboarding's conversation in one A2A context, with the directory tool. */
+/**
+ * All that onboarding is offered. A list of what it may have, unlike the admin's: it
+ * answers whoever writes to the gate, so a tool the harness or Think adds later stays
+ * out of its reach, and out of every call to its model, until it is named here.
+ */
+const OFFERED = [
+  ...Object.keys(onboardingTools),
+  ASK_USER_TOOL_NAME,
+  SEARCH_HISTORY_TOOL_NAME
+];
+
+/** Onboarding's conversation in one A2A context: one direct message, start to end. */
 export class OnboardingSession extends BuiltinSession {
   protected readonly tenant = "onboarding";
 
   override getTools(): ToolSet {
     return { ...super.getTools(), ...onboardingTools };
   }
+
+  /**
+   * Here and not in `getTools`, which Think adds its own file tools to. The
+   * harness's answer goes last: it offers a run that has ended no tools at all.
+   */
+  override async beforeTurn(ctx: TurnContext): Promise<TurnConfig> {
+    return { activeTools: OFFERED, ...(await super.beforeTurn(ctx)) };
+  }
 }
 
 /**
  * The onboarding concierge: one per direct-message channel
  * (`{origin}#onboarding:{dmChannelId}`), which is one per person. The job, the
- * A2A task and the sessions are agents-core's; this is its soul, a memory of the
- * person, and the session above.
+ * A2A task and the sessions are agents-core's; this is its soul, and the session above.
+ *
+ * It keeps no memory: what it knows of a person is their conversation, which is one for
+ * the whole direct message (`BUILTIN_AGENTS` in `../identity.ts`).
  */
 export class OnboardingIdentity extends StepAgent<ObjectEnv> {
-  protected readonly memory = true;
+  protected readonly memory = false;
 
   protected definitionDefaults(): DefinitionDefaults {
     return {

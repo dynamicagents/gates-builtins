@@ -8,10 +8,12 @@ import type { BuiltinsAdapter } from "./adapter.js";
  *
  * agents-core names every object a task touches, the task host and the identity,
  * by the caller's *scope*, which composes the verified `iss` origin with this key
- * (`https://gate.example.com#admin`). The key is the grain of a built-in's memory,
- * since one gate signs for all of them: there is one admin, and onboarding keeps
- * one instance per direct-message channel, named by the channel because a cancel
- * or an answered question knows the channel and nothing about the person.
+ * (`https://gate.example.com#admin`). The key is the grain of a built-in's instances,
+ * since one gate signs for all of them: there is one admin, and onboarding has one
+ * instance per direct-message channel, named by the channel because a cancel or an
+ * answered question knows the channel and nothing about the person. An instance runs
+ * its turns one at a time, so with one for everybody each person would wait for the
+ * others' replies.
  *
  * **Changing a shape below re-keys that tenant**, in every deployed gate: its
  * conversations and memory start empty.
@@ -26,10 +28,18 @@ export const BUILTIN_KIND = "local";
  * Every built-in there is, as a gate declares those its adapter has. A display name
  * here is the one a built-in shows until it is given another: the registry stores
  * none for it.
+ *
+ * Onboarding's conversation is the whole direct message, whatever the gate's default
+ * scope is. It keeps no memory, so under `thread` it would forget the person at each
+ * new message.
  */
 export const BUILTIN_AGENTS = [
   { name: "admin", displayName: "Agents Admin" },
-  { name: "onboarding", displayName: "Onboarding Agent" }
+  {
+    name: "onboarding",
+    displayName: "Onboarding Agent",
+    contextScope: "channel"
+  }
 ] as const satisfies readonly BuiltinAgent[];
 
 export type BuiltinTenant = (typeof BUILTIN_AGENTS)[number]["name"];

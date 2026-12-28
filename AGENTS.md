@@ -30,10 +30,10 @@ the adapter: `gates-adapters/slack` has `slackAdapter`, and `gates-builtins/slac
 
 **`src/shared/` knows no adapter.** What one differs in, it says in a `BuiltinsAdapter`
 ([`src/shared/adapter.ts`](src/shared/adapter.ts)): the platform's name, which display names
-are refused, and, for onboarding, how a direct message is told and a channel is linked. The
-`no-restricted-imports` rule in [`eslint.config.js`](eslint.config.js) keeps every adapter
-out of there, and its specs run on one that is nothing like Slack
-([`test/helpers/foo.ts`](test/helpers/foo.ts)), so a word or an id of Slack's left in fails.
+are refused, and, for onboarding, how a direct message is told. The `no-restricted-imports`
+rule in [`eslint.config.js`](eslint.config.js) keeps every adapter out of there, and its
+specs run on one that is nothing like Slack ([`test/helpers/foo.ts`](test/helpers/foo.ts)),
+so a word or an id of Slack's left in fails.
 
 **A member is added for a difference an adapter has**, never for one it might have. A
 change every gate should get goes in `src/shared/`, with no member at all.
@@ -66,7 +66,8 @@ nothing of an adapter it does not run.
 Object classes and their bindings, the identity keys (`admin`, and `onboarding:` followed
 by the direct message's channel id), the avatar store's instance name and key layout, and
 the paths in the README. A renamed class needs a migration in every gate's own
-`wrangler.jsonc`, and a changed key starts that agent's memory empty.
+`wrangler.jsonc`, and a changed key starts that agent afresh, with none of its
+conversations or memory.
 
 **The channel is the permission.** Whoever can post in the admin channel may use every
 one of the admin's tools, so no tool checks who is asking. What keeps the tools there is
@@ -80,6 +81,16 @@ identity and a session class of its own, however alike they look, so the admin's
 are in no other agent's code. What two agents share is a base class or a function, never
 the class itself.
 
+**Onboarding has only what it uses.** It answers anyone who can write to the gate, so its
+session names the few tools it offers ([`onboarding/agent.ts`](src/shared/onboarding/agent.ts))
+and one the harness adds later stays out. It keeps no memory: a direct message is one
+conversation, by the `contextScope` it declares in [`identity.ts`](src/shared/identity.ts),
+and that is all it knows of a person.
+
+**Each person has an onboarding instance of their own.** An instance runs its turns one at a
+time, so one shared by everybody would make each person wait for the others' replies. An
+idle one costs its storage alone.
+
 **Nothing here is one gate's.** A soul or a tool description says what gates-core's
 `gateOptions()` says: the admin channel, the default deadline, the default context scope. The specs' gate ([`test/helpers/gate.ts`](test/helpers/gate.ts)) has defaults
 unlike the usual ones, so that text written for another gate fails.
@@ -87,7 +98,8 @@ unlike the usual ones, so that text written for another gate fails.
 **A built-in cannot be rewritten by talking to it.** Of the `definition_*` tools its
 session offers `definition_read` alone ([`session.ts`](src/shared/session.ts)), because the
 others change its soul, its skills or its servers, and the admin reads text other agents
-wrote. `addToSoul` is the gate's code, and goes after the soul rather than in place of it.
+wrote. Onboarding is offered none of them. `addToSoul` is the gate's code, and goes after
+the soul rather than in place of it.
 
 **Configuration is read when it is needed, never at import.** The Durable Object classes
 are constructed by the runtime, so they read `builtinsConfig()`, which `createBuiltins`
