@@ -1,3 +1,4 @@
+import type { BuiltinsEnv } from "../env.js";
 import { BuiltinHost } from "../host.js";
 
 /**
@@ -6,6 +7,6 @@ import { BuiltinHost } from "../host.js";
  * key the gate mints (`{origin}#admin`).
  */
 export class AdminHost extends BuiltinHost {
-  protected readonly hostBinding: string = "AdminHost";
-  protected readonly stepAgentBinding: string = "AdminIdentity";
+  protected readonly hostBinding: keyof BuiltinsEnv = "AdminHost";
+  protected readonly stepAgentBinding: keyof BuiltinsEnv = "AdminIdentity";
 }

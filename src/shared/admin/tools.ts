@@ -328,18 +328,19 @@ export async function agentsUpdate(
   const updated = await updateAgent(args.name, {
     displayName: args.displayName ?? verified?.displayName,
     enabled: args.enabled,
-    // Only ever the endpoint re-verification resolved from the card. When
-    // nothing was re-verified there is nothing to write, and writing the raw
-    // argument would store a path the agent never advertised.
-    a2aEndpoint: verified?.endpoint,
-    tenantId: args.tenantId?.trim(),
     notifyOn: args.notifyOn,
     // Omitted leaves the stored budget alone, the same patch semantics as every
     // field here. Back to the default means naming the default.
     taskDeadlineSeconds: args.taskDeadlineSeconds,
     contextScope: args.contextScope,
+    // What was verified is written together, or not at all: the endpoint the card
+    // named, never the raw argument, and the tenant and key it was verified for. An
+    // update that overlaps this one may have changed any of them since `target` was
+    // read, and a row mixing the two would address an agent nobody verified.
     ...(verified
       ? {
+          a2aEndpoint: verified.endpoint,
+          tenantId,
           cardSigningJku: verified.pin.cardSigningJku,
           cardSigningKid: verified.pin.cardSigningKid
         }
@@ -656,8 +657,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           .describe(
             "How long this agent gets to finish one turn before the gate " +
               `stops the task, in seconds. Omit for the default, ${defaultDeadline}. Any ` +
-              "positive whole number; there is no upper limit, but anything " +
-              "under 360 is in practice enforced at about 6 minutes."
+              "positive whole number; there is no upper limit."
           ),
         contextScope: z
           .enum(CONTEXT_SCOPES)
@@ -717,8 +717,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
             "Change how long this agent gets to finish one turn before the " +
               "gate stops the task, in seconds. Omit to leave it " +
               `unchanged; pass ${defaultTaskDeadlineSeconds} to put it back to the default, ${defaultDeadline}. Any ` +
-              "positive whole number; there is no upper limit, but anything " +
-              "under 360 is in practice enforced at about 6 minutes. The new " +
+              "positive whole number; there is no upper limit. The new " +
               "value applies to the agent's next turns: a turn already running " +
               "keeps the limit it started with."
           ),

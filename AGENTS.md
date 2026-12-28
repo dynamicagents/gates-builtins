@@ -110,7 +110,8 @@ cycle, whichever came second would be read before it had run.
 
 Every package a gate also uses is a `peerDependency`, held inside one minor while it is
 0.x. Two copies of `agents`, or of gates-core, would each keep their own state, and a
-type from one is not a type from the other. The `devDependency` is what this repository
+type from one is not a type from the other. gates-adapters is an optional one, since
+only `./slack` imports it. The `devDependency` is what this repository
 builds and tests against, always a published version.
 
 This package follows both sides, so it is released after them: agents-core, then

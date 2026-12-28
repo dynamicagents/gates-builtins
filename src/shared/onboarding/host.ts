@@ -1,3 +1,4 @@
+import type { BuiltinsEnv } from "../env.js";
 import { BuiltinHost } from "../host.js";
 
 /**
@@ -7,6 +8,6 @@ import { BuiltinHost } from "../host.js";
  * (`{origin}#onboarding:{dmChannelId}`).
  */
 export class OnboardingHost extends BuiltinHost {
-  protected readonly hostBinding: string = "OnboardingHost";
-  protected readonly stepAgentBinding: string = "OnboardingIdentity";
+  protected readonly hostBinding: keyof BuiltinsEnv = "OnboardingHost";
+  protected readonly stepAgentBinding: keyof BuiltinsEnv = "OnboardingIdentity";
 }

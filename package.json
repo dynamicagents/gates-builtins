@@ -84,6 +84,9 @@
     "@cloudflare/vitest-plugin": {
       "optional": true
     },
+    "@dynamicagents/gates-adapters": {
+      "optional": true
+    },
     "vitest": {
       "optional": true
     }

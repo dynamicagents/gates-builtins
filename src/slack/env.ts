@@ -1,5 +1,6 @@
 import type { SlackEnv } from "@dynamicagents/gates-adapters/slack";
 import type { BuiltinsEnv } from "../shared/env.js";
+import type { OnboardingIdentity } from "../shared/onboarding/agent.js";
 import type { OnboardingHost } from "../shared/onboarding/host.js";
 
 /**
@@ -8,4 +9,5 @@ import type { OnboardingHost } from "../shared/onboarding/host.js";
  */
 export interface SlackBuiltinsEnv extends SlackEnv, BuiltinsEnv {
   OnboardingHost: DurableObjectNamespace<OnboardingHost>;
+  OnboardingIdentity: DurableObjectNamespace<OnboardingIdentity>;
 }

@@ -30,7 +30,8 @@ npm install @dynamicagents/gates-builtins \
 ```
 
 All but the first are peer dependencies: the gate installs each once, and everything
-in it shares that copy.
+in it shares that copy. `gates-adapters` is an optional one, for `./slack` alone: a gate
+on an adapter of your own leaves it out.
 
 ## Slack
 

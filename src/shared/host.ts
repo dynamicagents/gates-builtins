@@ -1,6 +1,6 @@
 import { TaskHost, type A2ACopy } from "@dynamicagents/agents-core/task";
 import type { Reconcile } from "@dynamicagents/agents-core/workflow";
-import type { ObjectEnv } from "./env.js";
+import type { BuiltinsEnv, ObjectEnv } from "./env.js";
 
 /**
  * What a person reads when a task ends without an answer. A `failed` task is
@@ -33,10 +33,11 @@ const TASK_RECONCILE: Reconcile = {
 /**
  * What every built-in's task host shares: it owns each A2A task the gate hands
  * the built-in, and agents-core's `OneStepWorkflow` runs it. A tenant names its two
- * bindings.
+ * bindings. agents-core finds all three by name, as a task runs, so each is a key of
+ * `BuiltinsEnv`: a binding that type leaves out does not compile here.
  */
 export abstract class BuiltinHost extends TaskHost<ObjectEnv> {
   protected readonly copy = copy;
-  protected readonly workflowBinding: string = "ONE_STEP_WORKFLOW";
+  protected readonly workflowBinding: keyof BuiltinsEnv = "ONE_STEP_WORKFLOW";
   protected readonly reconcile = TASK_RECONCILE;
 }

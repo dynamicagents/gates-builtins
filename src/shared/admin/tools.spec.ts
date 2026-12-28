@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import {
   agentsRead,
@@ -660,6 +660,49 @@ describe("admin tools: card-signing verification + pin (TOFU)", () => {
     expect(res).toMatchObject({ ok: true });
     const row = await getAgent("tofu-ok-agent");
     expect(row?.a2aEndpoint).toBe("https://same.example.com/v2");
+  });
+
+  it("never stores one tenant's endpoint with another's id, when two updates overlap", async () => {
+    // One host with an endpoint per tenant. The card of `main` is slow the second time
+    // it is read, so the update that moves the agent to `secondary` ends first.
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    let reads = 0;
+    const d = depsWith(async (url, tenantId) => {
+      if (tenantId === "main" && ++reads === 2) await slow;
+      return {
+        pin: {
+          cardSigningJku: "https://two.example.com/jwks",
+          cardSigningKid: "k"
+        },
+        displayName: "Two Tenants",
+        endpoint: `${new URL(url).origin}/${tenantId}`
+      };
+    });
+    const name = "two-tenants";
+    const a2aEndpoint = "https://two.example.com";
+    await agentsCreate(d, {
+      name,
+      a2aEndpoint,
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+
+    const refresh = agentsUpdate(d, { name, a2aEndpoint });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await agentsUpdate(d, { name, tenantId: "secondary" });
+    expect(await getAgent(name)).toMatchObject({
+      tenantId: "secondary",
+      a2aEndpoint: "https://two.example.com/secondary"
+    });
+
+    release();
+    const stored = {
+      tenantId: "main",
+      a2aEndpoint: "https://two.example.com/main"
+    };
+    expect(await refresh).toMatchObject({ ok: true, agent: stored });
+    expect(await getAgent(name)).toMatchObject(stored);
   });
 });
 

@@ -1,7 +1,9 @@
 import type { CoreEnv } from "@dynamicagents/agents-core";
 import type { GateEnv } from "@dynamicagents/gates-core";
+import type { AdminIdentity } from "./admin/agent.js";
 import type { AdminHost } from "./admin/host.js";
 import type { AvatarStore } from "./avatar-store.js";
+import type { OnboardingIdentity } from "./onboarding/agent.js";
 import type { OnboardingHost } from "./onboarding/host.js";
 
 /**
@@ -17,10 +19,14 @@ import type { OnboardingHost } from "./onboarding/host.js";
 export interface BuiltinsEnv extends GateEnv, Omit<CoreEnv, "GATE_ORIGINS"> {
   /** Runs the built-ins' models and generates avatars. */
   AI: Ai;
+  /** Runs every task of both agents: agents-core's `OneStepWorkflow`. */
+  ONE_STEP_WORKFLOW: Workflow;
   AdminHost: DurableObjectNamespace<AdminHost>;
+  AdminIdentity: DurableObjectNamespace<AdminIdentity>;
   AvatarStore: DurableObjectNamespace<AvatarStore>;
-  /** Bound on a gate whose adapter has an onboarding agent. */
+  /** Both bound on a gate whose adapter has an onboarding agent. */
   OnboardingHost?: DurableObjectNamespace<OnboardingHost>;
+  OnboardingIdentity?: DurableObjectNamespace<OnboardingIdentity>;
 }
 
 /**
