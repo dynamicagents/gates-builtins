@@ -42,29 +42,25 @@ because every Workflow and Durable Object loads that module too:
 import { env } from "cloudflare:workers";
 import { slackAdapter } from "@dynamicagents/gates-adapters/slack";
 import { slackBuiltins } from "@dynamicagents/gates-builtins/slack";
-import type { GateOptions } from "@dynamicagents/gates-core";
 import { createGate } from "@dynamicagents/gates-core/worker";
-
-const options: GateOptions = {
-  publicOrigin: env.PUBLIC_ORIGIN,
-  adminChannelId: env.ADMIN_CHANNEL_ID,
-  hitlTtlSeconds: 7 * 24 * 60 * 60,
-  defaultTaskDeadlineSeconds: 60 * 60,
-  taskRetentionSeconds: 30 * 24 * 60 * 60,
-  defaultContextScope: "channel"
-};
 
 const gate = createGate<Env>({
   adapter: slackAdapter({ teamId: env.SLACK_TEAM_ID }),
   builtins: slackBuiltins({
-    options,
     admin: {
       model: { id: "openai/luna", effort: "max" },
       addToSoul: "Every agent name starts with its team, like design-review."
     },
     onboarding: { model: { id: "openai/luna", effort: "max" } }
   }),
-  options
+  options: {
+    publicOrigin: env.PUBLIC_ORIGIN,
+    adminChannelId: env.ADMIN_CHANNEL_ID,
+    hitlTtlSeconds: 7 * 24 * 60 * 60,
+    defaultTaskDeadlineSeconds: 60 * 60,
+    taskRetentionSeconds: 30 * 24 * 60 * 60,
+    defaultContextScope: "channel"
+  }
 });
 
 // The runtime resolves each Workflow's and Durable Object's `class_name` from the
@@ -95,9 +91,6 @@ export default {
 
 ### What you configure
 
-- **`options`** is the same object `createGate` is given. The built-ins tell people the
-  gate's admin channel and its defaults, and take tokens from its address alone, so
-  they need no `GATE_ORIGINS`.
 - **`model`** is per agent, and must support function calling. `id` is a Workers AI
   model (`@cf/…`) or another provider's as AI Gateway spells it (`openai/…`). Both are
   reached over the `AI` binding, so there is no provider key in the Worker: another
@@ -109,6 +102,10 @@ export default {
   prompt, under the heading "From the people who run this gate". It adds and never
   replaces, because the soul also explains the agent's tools. Nobody can change it from
   Slack.
+
+The rest they read from the `options` `createGate` is given. They tell people the gate's
+admin channel and its defaults, and take tokens from its address alone, so a gate needs no
+`GATE_ORIGINS`.
 
 ### What you bind
 

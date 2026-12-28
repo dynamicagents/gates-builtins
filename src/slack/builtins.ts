@@ -17,9 +17,6 @@ export interface SlackBuiltinsConfig extends Omit<BuiltinsConfig, "adapter"> {
  * Call it once, at the top level of the Worker's entry module, and export this
  * module's Durable Object classes from there too. Every Durable Object loads that
  * module, and the built-ins read what they are configured with from inside theirs.
- *
- * `options` is the same object `createGate` is given, because the built-ins tell
- * people the gate's address, its admin channel and its defaults.
  */
 export function slackBuiltins<Env extends SlackBuiltinsEnv = SlackBuiltinsEnv>(
   config: SlackBuiltinsConfig

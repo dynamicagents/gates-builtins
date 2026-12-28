@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { FOO, FOO_ADMIN_ONLY } from "../../test/helpers/foo.js";
-import { BUILTINS, OPTIONS } from "../../test/helpers/gate.js";
+import { BUILTINS } from "../../test/helpers/gate.js";
 import type { BuiltinModel } from "./config.js";
 
 describe("the built-ins' configuration", () => {
@@ -11,7 +11,7 @@ describe("the built-ins' configuration", () => {
       /create them \(`slackBuiltins`, on a Slack gate\) at the top level/
     );
 
-    const config = { adapter: FOO, options: OPTIONS, ...BUILTINS };
+    const config = { adapter: FOO, ...BUILTINS };
     installConfig(config);
     expect(builtinsConfig()).toBe(config);
   });
@@ -22,19 +22,18 @@ describe("the built-ins' configuration", () => {
       await import("./config.js");
     const { admin, onboarding } = BUILTINS;
 
-    expect(() =>
-      installConfig({ adapter: FOO, options: OPTIONS, admin })
-    ).toThrow(/has one, so give it a model/);
+    expect(() => installConfig({ adapter: FOO, admin })).toThrow(
+      /has one, so give it a model/
+    );
     expect(() =>
       installConfig({
         adapter: FOO_ADMIN_ONLY,
-        options: OPTIONS,
         admin,
         onboarding
       })
     ).toThrow(/this one has none/);
 
-    installConfig({ adapter: FOO_ADMIN_ONLY, options: OPTIONS, admin });
+    installConfig({ adapter: FOO_ADMIN_ONLY, admin });
     expect(configOf("admin")).toBe(admin);
     expect(() => configOf("onboarding")).toThrow(/no onboarding agent/);
     expect(() => onboardingAdapter()).toThrow(/no onboarding agent/);

@@ -40,12 +40,10 @@ export class AdminSession extends BuiltinSession {
     // The session's own name is its context's hash; its caller key is the
     // identity's name, which is the scope the gate minted.
     assertAdminInstance(this.callerKey());
-    const { adapter, options } = builtinsConfig();
     return {
       ...super.getTools(),
       ...buildAdminTools({
-        adapter,
-        options,
+        adapter: builtinsConfig().adapter,
         verifyEndpoint: verifyAgent,
         makeAvatar: async (name, prompt) => {
           const jpeg = await generateAvatar(this.env.AI, prompt);

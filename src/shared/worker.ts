@@ -11,8 +11,8 @@ import {
 } from "@dynamicagents/agents-core/worker";
 import { endpointUrl } from "@dynamicagents/g2a-protocol";
 import type { GateBuiltins } from "@dynamicagents/gates-core";
+import { gateOptions } from "@dynamicagents/gates-core/agents";
 import type { BuiltinsAdapter } from "./adapter.js";
-import { builtinsConfig } from "./config.js";
 import type { BuiltinsEnv } from "./env.js";
 import { isBuiltinIdentity, type BuiltinTenant } from "./identity.js";
 
@@ -152,7 +152,7 @@ export function mountBuiltins(adapter: BuiltinsAdapter) {
     // list agents-core reads from `GATE_ORIGINS` is the gate's one address.
     secrets: (env) => ({
       signingKey: env.A2A_SIGNING_KEY,
-      gateOrigins: JSON.stringify([builtinsConfig().options.publicOrigin])
+      gateOrigins: JSON.stringify([gateOptions().publicOrigin])
     })
   });
 }

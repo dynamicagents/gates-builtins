@@ -22,7 +22,6 @@ const { admin, onboarding } = BUILTINS;
 async function builtinsOn(adapter: BuiltinsAdapter) {
   const builtins = createBuiltins({
     adapter,
-    options: OPTIONS,
     admin,
     onboarding: adapter.onboarding && onboarding
   });
@@ -73,7 +72,6 @@ describe("what the built-ins' models are told", () => {
     const tools: ToolSet = {
       ...buildAdminTools({
         adapter: FOO,
-        options: OPTIONS,
         verifyEndpoint: () => Promise.reject(new Error("not called")),
         makeAvatar: () => Promise.reject(new Error("not called"))
       }),

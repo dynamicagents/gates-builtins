@@ -30,7 +30,6 @@ useStorageReset();
 function deps(): AdminToolDeps {
   return {
     adapter: FOO,
-    options: OPTIONS,
     // Offline stub: pretend every endpoint serves a validly-signed card.
     verifyEndpoint: async (url) => ({
       pin: {

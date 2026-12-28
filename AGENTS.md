@@ -75,9 +75,8 @@ identity for that channel only, the mounted tenant accepts no other
 ([`worker.ts`](src/shared/worker.ts)), and the session refuses to build its tools on any
 other object ([`admin/agent.ts`](src/shared/admin/agent.ts)).
 
-**Nothing here is one gate's.** A soul, a tool description or a card says what the
-installed `options` say: the admin channel, the default deadline, the default context
-scope. The specs' gate ([`test/helpers/gate.ts`](test/helpers/gate.ts)) has defaults
+**Nothing here is one gate's.** A soul or a tool description says what gates-core's
+`gateOptions()` says: the admin channel, the default deadline, the default context scope. The specs' gate ([`test/helpers/gate.ts`](test/helpers/gate.ts)) has defaults
 unlike the usual ones, so that text written for another gate fails.
 
 **A built-in cannot be rewritten by talking to it.** Of the `definition_*` tools its

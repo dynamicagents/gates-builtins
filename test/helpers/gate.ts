@@ -24,4 +24,4 @@ export const BUILTINS = {
     addToSoul: "Every agent name starts with its team, like design-review."
   },
   onboarding: { model: { id: "@cf/zai-org/glm-5.3" } }
-} satisfies Omit<SlackBuiltinsConfig, "options">;
+} satisfies SlackBuiltinsConfig;

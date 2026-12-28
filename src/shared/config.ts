@@ -1,4 +1,3 @@
-import type { GateOptions } from "@dynamicagents/gates-core";
 import type { BuiltinsAdapter, OnboardingAdapter } from "./adapter.js";
 import type { BuiltinTenant } from "./identity.js";
 
@@ -33,8 +32,6 @@ export interface BuiltinConfig {
 export interface BuiltinsConfig {
   /** What the gate's adapter changes in the built-ins, and which ones it has. */
   adapter: BuiltinsAdapter;
-  /** The same options object `createGate` is given. */
-  options: GateOptions;
   /** Agents Admin: manages the registry, from the admin channel. */
   admin: BuiltinConfig;
   /**

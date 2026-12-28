@@ -1,15 +1,12 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
-import {
-  CONTEXT_SCOPES,
-  type ContextScope,
-  type GateOptions
-} from "@dynamicagents/gates-core";
+import { CONTEXT_SCOPES, type ContextScope } from "@dynamicagents/gates-core";
 import {
   AgentCardVerificationError,
   approveAgentDomain,
   attachAgentChannel,
   detachAgentChannel,
+  gateOptions,
   getAgent,
   getAllowedRemoteAgentDomains,
   InvalidEndpointError,
@@ -53,11 +50,6 @@ import { avatarPrompt } from "./avatar.js";
 export interface AdminToolDeps {
   /** How the gate's adapter names its platform, judges a name and tells a DM. */
   adapter: BuiltinsAdapter;
-  /** What the tools read of the gate's options: its address and its two defaults. */
-  options: Pick<
-    GateOptions,
-    "publicOrigin" | "defaultTaskDeadlineSeconds" | "defaultContextScope"
-  >;
   /** gates-core's `verifyAgent`. Injected so the handlers are testable offline. */
   verifyEndpoint: typeof verifyAgent;
   /**
@@ -424,14 +416,15 @@ export async function agentsDomainsRemove(args: {
 
 /** Give `name` a new avatar, and return its URL on the gate. */
 async function newAvatar(
-  { adapter, options, makeAvatar }: AdminToolDeps,
+  { adapter, makeAvatar }: AdminToolDeps,
   name: string,
   subject: string,
   instructions?: string
 ): Promise<{ iconUrl: string } | { error: string }> {
   try {
     const prompt = avatarPrompt(adapter.platform, subject, instructions);
-    const iconUrl = options.publicOrigin + (await makeAvatar(name, prompt));
+    const path = await makeAvatar(name, prompt);
+    const iconUrl = gateOptions().publicOrigin + path;
     await updateAgent(name, { iconUrl });
     return { iconUrl };
   } catch (err) {
@@ -479,7 +472,7 @@ export async function selfSetDisplayName(
 
 /** Build the admin's tool set. Every tool, on the one admin instance. */
 export function buildAdminTools(deps: AdminToolDeps): ToolSet {
-  const { defaultTaskDeadlineSeconds, defaultContextScope } = deps.options;
+  const { defaultTaskDeadlineSeconds, defaultContextScope } = gateOptions();
   const { platform } = deps.adapter;
   const defaultDeadline = duration(defaultTaskDeadlineSeconds);
   return {

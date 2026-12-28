@@ -9,7 +9,7 @@ import { BUILTINS, OPTIONS, TEAM_ID } from "./helpers/gate.js";
  */
 const gate = createGate<SlackBuiltinsEnv>({
   adapter: slackAdapter({ teamId: TEAM_ID }),
-  builtins: slackBuiltins({ options: OPTIONS, ...BUILTINS }),
+  builtins: slackBuiltins(BUILTINS),
   options: OPTIONS
 });
 
