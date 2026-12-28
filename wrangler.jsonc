@@ -52,9 +52,9 @@
       "class_name": "CancelWorkflow"
     },
     {
-      "name": "gates-builtins-test-reconcile-workflow",
-      "binding": "RECONCILE_WORKFLOW",
-      "class_name": "ReconcileWorkflow"
+      "name": "gates-builtins-test-sync-names-workflow",
+      "binding": "SYNC_NAMES_WORKFLOW",
+      "class_name": "SyncNamesWorkflow"
     },
     {
       "name": "gates-builtins-test-one-step-workflow",

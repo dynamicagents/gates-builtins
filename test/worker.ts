@@ -18,7 +18,7 @@ export {
   GateRegistry,
   MessageWorkflow
 } from "@dynamicagents/gates-core/worker";
-export { ReconcileWorkflow } from "@dynamicagents/gates-adapters/slack";
+export { SyncNamesWorkflow } from "@dynamicagents/gates-adapters/slack";
 export { OneStepWorkflow } from "@dynamicagents/agents-core/workflow";
 export {
   AdminHost,

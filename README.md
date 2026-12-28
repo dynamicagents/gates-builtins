@@ -71,7 +71,7 @@ export {
   GateRegistry,
   MessageWorkflow
 } from "@dynamicagents/gates-core/worker";
-export { ReconcileWorkflow } from "@dynamicagents/gates-adapters/slack";
+export { SyncNamesWorkflow } from "@dynamicagents/gates-adapters/slack";
 export {
   AdminHost,
   AdminIdentity,
@@ -146,7 +146,7 @@ a Slack gate's setup: its variables, the Slack app and the cron trigger.
 "workflows": [
   { "name": "acme-gate-message-workflow", "binding": "MESSAGE_WORKFLOW", "class_name": "MessageWorkflow" },
   { "name": "acme-gate-cancel-workflow", "binding": "CANCEL_WORKFLOW", "class_name": "CancelWorkflow" },
-  { "name": "acme-gate-reconcile-workflow", "binding": "RECONCILE_WORKFLOW", "class_name": "ReconcileWorkflow" },
+  { "name": "acme-gate-sync-names-workflow", "binding": "SYNC_NAMES_WORKFLOW", "class_name": "SyncNamesWorkflow" },
   { "name": "acme-gate-one-step-workflow", "binding": "ONE_STEP_WORKFLOW", "class_name": "OneStepWorkflow" }
 ]
 ```
