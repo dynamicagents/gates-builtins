@@ -28,12 +28,36 @@ export interface BuiltinConfig {
   addToSoul?: string;
 }
 
+/**
+ * The text-to-image model Agents Admin makes avatars with.
+ *
+ * `id` is a model of [Cloudflare's catalog](https://developers.cloudflare.com/ai/models/)
+ * that takes a `prompt` and answers with one `image`, spelled as it is there: another
+ * provider's (`openai/…`, `google/…`) or a Workers AI one (`@cf/…`).
+ *
+ * `input` is what else to send it, its size and quality say, in the names that model's
+ * own page has: they differ between models, and AI Gateway refuses one it doesn't know.
+ */
+export interface AvatarModel {
+  id: string;
+  input?: Record<string, unknown>;
+}
+
+/** What a gate decides about Agents Admin. */
+export interface AdminConfig extends BuiltinConfig {
+  /**
+   * Another model for the avatars than OpenAI's `gpt-image-2.6-flare` at medium
+   * quality. It replaces that model and its `input` whole.
+   */
+  avatarModel?: AvatarModel;
+}
+
 /** What `createBuiltins` takes. */
 export interface BuiltinsConfig {
   /** What the gate's adapter changes in the built-ins, and which ones it has. */
   adapter: BuiltinsAdapter;
   /** Agents Admin: manages the registry, from the admin channel. */
-  admin: BuiltinConfig;
+  admin: AdminConfig;
   /**
    * The onboarding agent: answers whoever writes to the gate directly. Given when
    * the adapter has one, and only then.

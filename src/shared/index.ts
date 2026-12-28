@@ -5,7 +5,13 @@
  */
 export { createBuiltins } from "./builtins.js";
 export type { BuiltinsAdapter, OnboardingAdapter } from "./adapter.js";
-export type { BuiltinConfig, BuiltinModel, BuiltinsConfig } from "./config.js";
+export type {
+  AdminConfig,
+  AvatarModel,
+  BuiltinConfig,
+  BuiltinModel,
+  BuiltinsConfig
+} from "./config.js";
 export type { BuiltinsEnv } from "./env.js";
 
 // The Durable Object classes, for a gate's entry module to export by name:

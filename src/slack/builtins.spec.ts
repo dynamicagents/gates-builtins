@@ -5,7 +5,7 @@ import {
   registrySql,
   useStorageReset
 } from "@dynamicagents/gates-core/testing";
-import { testEnv } from "../../test/helpers/env.js";
+import { gateWorker, testEnv } from "../../test/helpers/env.js";
 import { BUILTINS, OPTIONS, TEAM_ID } from "../../test/helpers/gate.js";
 import { adminSoul } from "../shared/admin/soul.js";
 import { onboardingSoul } from "../shared/onboarding/soul.js";
@@ -81,6 +81,33 @@ describe("the built-in agents", () => {
     await slack.say(adminChannelId, "tool:agents_read");
     await eventually(() => slack.posts.length === 1);
     expect(slack.posts[0].text).toContain('"name":"onboarding"');
+  }, 30_000);
+
+  it("makes the admin an avatar on the gate's own model, and serves it", async () => {
+    const png = "\x89PNG\r\n\x1a\n";
+    const run = vi.spyOn(testEnv.AI, "run");
+    run.mockImplementation((async () => ({ image: btoa(png) })) as never);
+
+    await slack.say(
+      adminChannelId,
+      'tool:self_set_avatar {"instructions":"a teal owl"}'
+    );
+    await eventually(() => slack.posts.length === 1);
+    const { id, input } = BUILTINS.admin.avatarModel;
+    expect(run).toHaveBeenCalledExactlyOnceWith(
+      id,
+      { ...input, prompt: expect.stringContaining("a teal owl") },
+      expect.anything()
+    );
+
+    const [iconUrl] =
+      /https:\/\/gate\.test\/icons\/admin\/\w+\.png/.exec(
+        slack.posts[0].text
+      ) ?? [];
+    expect(iconUrl).toBeDefined();
+    const res = await gateWorker.fetch(iconUrl!);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect((await res.arrayBuffer()).byteLength).toBe(png.length);
   }, 30_000);
 
   it("runs onboarding's tools for whoever writes to it", async () => {

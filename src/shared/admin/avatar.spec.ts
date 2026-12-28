@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { avatarPrompt, generateAvatar } from "./avatar.js";
 
 describe("avatarPrompt", () => {
@@ -16,69 +16,102 @@ describe("avatarPrompt", () => {
 
 describe("generateAvatar", () => {
   const CALL = { agent: "admin", taskId: "task-1", phase: "turn" } as const;
+  const JPEG = [0xff, 0xd8, 0xff, 0xe0, 1, 250];
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1];
+  const WEBP = [..."RIFF1234WEBP"].map((c) => c.charCodeAt(0));
+  const base64 = (bytes: number[]) => btoa(String.fromCharCode(...bytes));
 
-  /** An `AI` binding that records each request and answers it with `reply`. */
-  function gateway(reply: () => Response) {
-    const fetched: { url: string; init: RequestInit }[] = [];
-    const AI = {
-      fetch: async (url: string, init: RequestInit) => {
-        fetched.push({ url, init });
-        return reply();
-      }
-    } as unknown as Ai;
-    return { env: { AI }, fetched };
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** An `AI` binding that answers every call with `reply`, and the calls it took. */
+  function gateway(reply: Record<string, unknown>) {
+    const run = vi.fn(async () => reply);
+    return { env: { AI: { run } as unknown as Ai }, run };
   }
 
-  it("asks OpenAI for a JPEG through the default gateway, and returns its bytes", async () => {
-    const bytes = [0xff, 0xd8, 0xff, 0xe0, 1, 250];
-    const { env, fetched } = gateway(() =>
-      Response.json({
-        created: 0,
-        data: [{ b64_json: btoa(String.fromCharCode(...bytes)) }]
-      })
+  it("asks OpenAI through the default gateway, unless the gate names a model", async () => {
+    const { env, run } = gateway({ image: base64(JPEG) });
+    // The log fields every other call of the built-ins carries.
+    const options = {
+      gateway: { id: "default", metadata: CALL, eventId: "task-1" }
+    };
+
+    await generateAvatar(env, "a prompt", CALL);
+    expect(run).toHaveBeenLastCalledWith(
+      "openai/gpt-image-2.6-flare",
+      {
+        prompt: "a prompt",
+        size: "1024x1024",
+        quality: "medium",
+        output_format: "jpeg"
+      },
+      options
     );
 
-    const jpeg = await generateAvatar(env, "a prompt", CALL);
-    expect([...jpeg]).toEqual(bytes);
-
-    expect(fetched).toHaveLength(1);
-    const { url, init } = fetched[0];
-    expect(url).toContain("/gateways/default/openai/");
-    expect(url).toContain("images/generations");
-    expect(JSON.parse(String(init.body))).toEqual({
-      model: "gpt-image-2.6-flare",
-      prompt: "a prompt",
-      n: 1,
-      size: "1024x1024",
-      quality: "medium",
-      output_format: "jpeg"
-    });
-    const headers = new Headers(init.headers);
-    // The placeholder key stays in the Worker, so what the gateway holds pays.
-    expect(headers.has("authorization")).toBe(false);
-    // The log fields every other call of the built-ins carries.
-    expect(headers.get("cf-aig-metadata")).toBe(JSON.stringify(CALL));
-    expect(headers.get("cf-aig-event-id")).toBe("task-1");
+    // None of the default's input goes to another model, which would refuse it.
+    await generateAvatar(env, "a prompt", CALL, { id: "acme/painter" });
+    expect(run).toHaveBeenLastCalledWith(
+      "acme/painter",
+      { prompt: "a prompt" },
+      options
+    );
   });
 
-  it("fails with OpenAI's own words when it refuses the prompt", async () => {
-    const { env, fetched } = gateway(() =>
-      Response.json(
-        {
-          error: {
-            message: "Rejected by the safety system.",
-            type: "image_generation_user_error",
-            param: null,
-            code: "moderation_blocked"
-          }
-        },
-        { status: 400 }
-      )
-    );
+  it("fetches the image a model links to", async () => {
+    const link = "https://images.example/1.jpg";
+    const fetched = vi.fn(async () => new Response(new Uint8Array(JPEG)));
+    vi.stubGlobal("fetch", fetched);
+    // As Cloudflare's examples show a reply, and as its schemas do.
+    for (const reply of [{ result: { image: link } }, { image: link }]) {
+      const { env } = gateway(reply);
+      const { data, contentType } = await generateAvatar(env, "a prompt", CALL);
+      expect([...data]).toEqual(JPEG);
+      expect(contentType).toBe("image/jpeg");
+    }
+    expect(fetched.mock.calls).toEqual([[link], [link]]);
+  });
+
+  it.each([
+    ["image/jpeg", JPEG],
+    ["image/png", PNG],
+    ["image/webp", WEBP]
+  ])(
+    "reads an image in base64, and knows a %s by its bytes",
+    async (type, bytes) => {
+      for (const image of [
+        base64(bytes),
+        `data:text/html;base64,${base64(bytes)}`
+      ]) {
+        const { env } = gateway({ image });
+        const { data, contentType } = await generateAvatar(
+          env,
+          "a prompt",
+          CALL
+        );
+        expect([...data]).toEqual(bytes);
+        expect(contentType).toBe(type);
+      }
+    }
+  );
+
+  it("refuses what the gate could not safely serve as an image", async () => {
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>";
+    const { env } = gateway({ image: `data:image/png;base64,${btoa(svg)}` });
     await expect(generateAvatar(env, "a prompt", CALL)).rejects.toThrow(
-      "Rejected by the safety system."
+      "made something other than a JPEG, PNG or WebP"
     );
-    // The same prompt would be refused again.
-    expect(fetched).toHaveLength(1);
+  });
+
+  it("says so when there is no image, or its link is dead", async () => {
+    const { env } = gateway({ images: [] });
+    await expect(generateAvatar(env, "a prompt", CALL)).rejects.toThrow(
+      "openai/gpt-image-2.6-flare answered with no image"
+    );
+
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
+    const linked = gateway({ image: "https://images.example/1.jpg" });
+    await expect(generateAvatar(linked.env, "a prompt", CALL)).rejects.toThrow(
+      "made but not downloaded: 403"
+    );
   });
 });

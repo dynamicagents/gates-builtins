@@ -27,9 +27,22 @@ const ICON_CACHE_CONTROL =
 /** `/icons/{name}/{key}.{ext}`, where the key is {@link AvatarStore.putIcon}'s hash. */
 const ICON_PATH = /^\/icons\/([a-z0-9_-]+)\/([a-f0-9]{16})\.[a-z0-9]+$/;
 
-/** Where the avatar stored as `name`'s under `key` is served. Every one is a JPEG. */
-export function iconPath(name: string, key: string): string {
-  return `/icons/${name}/${key}.jpg`;
+/** The formats an avatar may be in, with the extension each is served under. */
+const EXTENSIONS = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp"
+} as const;
+
+export type AvatarFormat = keyof typeof EXTENSIONS;
+
+/** Where the avatar stored as `name`'s under `key` is served. */
+export function iconPath(
+  name: string,
+  key: string,
+  format: AvatarFormat
+): string {
+  return `/icons/${name}/${key}.${EXTENSIONS[format]}`;
 }
 
 /** Whether a path is an avatar's, in that exact shape and no other. */

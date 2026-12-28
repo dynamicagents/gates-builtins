@@ -5,7 +5,12 @@
  */
 export { slackBuiltins, type SlackBuiltinsConfig } from "./builtins.js";
 export type { SlackBuiltinsEnv } from "./env.js";
-export type { BuiltinConfig, BuiltinModel } from "../shared/config.js";
+export type {
+  AdminConfig,
+  AvatarModel,
+  BuiltinConfig,
+  BuiltinModel
+} from "../shared/config.js";
 
 // The Durable Object classes of the built-ins a Slack gate has, for its entry module
 // to export by name. Per agent: the task host that owns its A2A tasks, the identity

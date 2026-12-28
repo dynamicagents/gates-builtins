@@ -95,7 +95,8 @@ export default {
   model (`@cf/…`) or another provider's as AI Gateway spells it (`openai/…`). Both are
   reached over the `AI` binding, so there is no provider key in the Worker: another
   provider's model is paid for by a key stored on the gateway, or else by the account's
-  [credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/).
+  [Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unified-billing/)
+  credits, which need no key.
 - **`effort`** is how hard the model reasons. It goes only with an `openai/…` model, and
   the types refuse it on any other.
 - **`addToSoul`** is optional text for the end of that agent's soul, which is its system
@@ -103,11 +104,27 @@ export default {
   replaces, because the soul also explains the agent's tools. Nobody can change it from
   Slack. Onboarding's is the place to say how to reach the admins: it sends people to
   "the admin channel" without naming it, since most of them can't see a private one.
+- **`avatarModel`** is Agents Admin's alone, and optional: what it makes avatars with.
+  Without one, that is OpenAI's `gpt-image-2.6-flare` at medium quality, paid for as any
+  `openai/…` model is. A gate with neither a key nor credits for its avatar model can't
+  generate avatars, and everything else works.
 
-Avatars are not configured. Agents Admin makes them with OpenAI's `gpt-image-2.6-flare`,
-paid for as an `openai/…` model is, whatever model the admin itself runs. A gate with
-neither an OpenAI key on its gateway nor credits can't generate one, and everything else
-works.
+To change it, name a text-to-image model from [Cloudflare's
+catalog](https://developers.cloudflare.com/ai/models/), and in `input` whatever else to
+send it, as that model's page names it:
+
+```ts
+admin: {
+  model: { id: "openai/luna", effort: "max" },
+  avatarModel: {
+    id: "google/nano-banana-3",
+    input: { aspect_ratio: "1:1", output_format: "jpg" }
+  }
+}
+```
+
+The model has to take a `prompt` and answer with one `image`, as most there do, and the
+image has to be a JPEG, a PNG or a WebP.
 
 The rest they read from the `options` `createGate` is given: the defaults they tell
 people, and the gate's own address, the only one they take tokens from. So a gate needs no

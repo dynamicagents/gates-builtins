@@ -21,6 +21,7 @@ export const OPTIONS: GateOptions = {
 export const BUILTINS = {
   admin: {
     model: { id: "openai/gpt-6-luna", effort: "max" },
+    avatarModel: { id: "acme/painter", input: { shape: "square" } },
     addToSoul: "Every agent name starts with its team, like design-review."
   },
   onboarding: { model: { id: "@cf/zai-org/glm-5.3" } }
