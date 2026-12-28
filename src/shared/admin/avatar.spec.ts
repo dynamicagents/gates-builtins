@@ -1,8 +1,5 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { testEnv } from "../../../test/helpers/env.js";
+import { describe, expect, it } from "vitest";
 import { avatarPrompt, generateAvatar } from "./avatar.js";
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("avatarPrompt", () => {
   it("names the platform, whose avatar it is, and the caller's art direction", () => {
@@ -18,33 +15,70 @@ describe("avatarPrompt", () => {
 });
 
 describe("generateAvatar", () => {
-  it("sends a multipart form body and decodes the base64 image into bytes", async () => {
-    const bytes = new Uint8Array([1, 2, 3, 4, 250, 255]);
-    const b64 = btoa(String.fromCharCode(...bytes));
-    let model: string | undefined;
-    let input:
-      { multipart?: { body?: unknown; contentType?: string } } | undefined;
-    vi.spyOn(testEnv.AI, "run").mockImplementation((async (
-      m: string,
-      i: typeof input
-    ) => {
-      model = m;
-      input = i;
-      return { image: b64 };
-    }) as never);
+  const CALL = { agent: "admin", taskId: "task-1", phase: "turn" } as const;
 
-    const jpeg = await generateAvatar(testEnv.AI, "a prompt");
-    expect([...jpeg]).toEqual([...bytes]);
+  /** An `AI` binding that records each request and answers it with `reply`. */
+  function gateway(reply: () => Response) {
+    const fetched: { url: string; init: RequestInit }[] = [];
+    const AI = {
+      fetch: async (url: string, init: RequestInit) => {
+        fetched.push({ url, init });
+        return reply();
+      }
+    } as unknown as Ai;
+    return { env: { AI }, fetched };
+  }
 
-    // The model is called with the multipart envelope FLUX.2 requires.
-    expect(model).toBe("@cf/black-forest-labs/flux-2-klein-9b");
-    expect(input?.multipart?.body).toBeInstanceOf(ReadableStream);
-    expect(input?.multipart?.contentType).toContain("multipart/form-data");
-    expect(input?.multipart?.contentType).toContain("boundary=");
+  it("asks OpenAI for a JPEG through the default gateway, and returns its bytes", async () => {
+    const bytes = [0xff, 0xd8, 0xff, 0xe0, 1, 250];
+    const { env, fetched } = gateway(() =>
+      Response.json({
+        created: 0,
+        data: [{ b64_json: btoa(String.fromCharCode(...bytes)) }]
+      })
+    );
+
+    const jpeg = await generateAvatar(env, "a prompt", CALL);
+    expect([...jpeg]).toEqual(bytes);
+
+    expect(fetched).toHaveLength(1);
+    const { url, init } = fetched[0];
+    expect(url).toContain("/gateways/default/openai/");
+    expect(url).toContain("images/generations");
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: "gpt-image-2.6-flare",
+      prompt: "a prompt",
+      n: 1,
+      size: "1024x1024",
+      quality: "low",
+      output_format: "jpeg"
+    });
+    const headers = new Headers(init.headers);
+    // The placeholder key stays in the Worker, so what the gateway holds pays.
+    expect(headers.has("authorization")).toBe(false);
+    // The log fields every other call of the built-ins carries.
+    expect(headers.get("cf-aig-metadata")).toBe(JSON.stringify(CALL));
+    expect(headers.get("cf-aig-event-id")).toBe("task-1");
   });
 
-  it("throws when the model returns no image data", async () => {
-    vi.spyOn(testEnv.AI, "run").mockImplementation((async () => ({})) as never);
-    await expect(generateAvatar(testEnv.AI, "a prompt")).rejects.toThrow();
+  it("fails with OpenAI's own words when it refuses the prompt", async () => {
+    const { env, fetched } = gateway(() =>
+      Response.json(
+        {
+          error: {
+            message: "Rejected by the safety system.",
+            type: "image_generation_user_error",
+            param: null,
+            code: "moderation_blocked"
+          }
+        },
+        { status: 400 }
+      )
+    );
+    await expect(generateAvatar(env, "a prompt", CALL)).rejects.toThrow(
+      "Rejected by the safety system."
+    );
+    // The same prompt would be refused again.
+    expect(fetched).toHaveLength(1);
   });
 });

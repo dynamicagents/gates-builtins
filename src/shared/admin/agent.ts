@@ -46,7 +46,11 @@ export class AdminSession extends BuiltinSession {
         adapter: builtinsConfig().adapter,
         verifyEndpoint: verifyAgent,
         makeAvatar: async (name, prompt) => {
-          const jpeg = await generateAvatar(this.env.AI, prompt);
+          const jpeg = await generateAvatar(this.env, prompt, {
+            agent: this.tenant,
+            taskId: this.turnTaskId(),
+            phase: "turn"
+          });
           const store = avatarStoreFor(this.env);
           const { key } = await store.putIcon(jpeg, "image/jpeg", name);
           return iconPath(name, key);

@@ -1,8 +1,14 @@
-/**
- * The Workers AI text-to-image model avatars are made with: FLUX.2 [klein] 9B, which
- * returns a base64-encoded JPEG in `{ image }`.
- */
-const AVATAR_IMAGE_MODEL_ID = "@cf/black-forest-labs/flux-2-klein-9b";
+import { createOpenAI } from "@ai-sdk/openai";
+import {
+  gatewayLogFields,
+  type AiEnv,
+  type GatewayCorrelation
+} from "@dynamicagents/agents-harnesses/think/model";
+import { createAI } from "agents/models/ai-sdk";
+import { generateImage } from "ai";
+
+/** OpenAI's text-to-image model avatars are made with, the fast one of its newest. */
+const AVATAR_IMAGE_MODEL_ID = "gpt-image-2.6-flare";
 
 /** The text-to-image prompt for an avatar of `subject`, with any art direction. */
 export function avatarPrompt(
@@ -20,42 +26,33 @@ export function avatarPrompt(
     .join(" ");
 }
 
-/** Generate an avatar with Workers AI: a JPEG, as the bytes the avatar store keeps. */
+/**
+ * Generate an avatar: a JPEG, as the bytes the avatar store keeps.
+ *
+ * The call goes the way an `openai/…` chat model's does, through AI Gateway over the
+ * `AI` binding and with the same log fields, so the same stored key or credits pay for
+ * it. `apiKey` is a placeholder: the provider asks for one, and `vendorKey: "gateway"`
+ * drops it before the request leaves the Worker.
+ */
 export async function generateAvatar(
-  ai: Ai,
-  prompt: string
+  env: AiEnv,
+  prompt: string,
+  correlation: GatewayCorrelation
 ): Promise<Uint8Array<ArrayBuffer>> {
-  // FLUX.2 klein takes a multipart form input (not plain JSON). FormData doesn't
-  // expose its serialized body or boundary, so we run it through a Response to get the
-  // body stream + the Content-Type header (with boundary) the model needs to parse the
-  // fields. 512×512 is the size Slack recommends; no adapter has needed another.
-  //
-  // NB: this call deliberately does NOT route through the AI Gateway. The gateway can't
-  // carry a binary multipart body over the `AI` binding: it rejects a
-  // ReadableStream and JSON-serializes an ArrayBuffer body to `{}` ("Invalid input").
-  // Chat calls go through the gateway because their inputs are plain JSON.
-  const form = new FormData();
-  form.append("prompt", prompt);
-  form.append("width", "512");
-  form.append("height", "512");
-  const formResponse = new Response(form);
-
-  // The `Ai` binding overloads don't cover this model id, so cast at the call.
-  const res = (await ai.run(
-    AVATAR_IMAGE_MODEL_ID as Parameters<Ai["run"]>[0],
-    {
-      multipart: {
-        body: formResponse.body,
-        contentType: formResponse.headers.get("content-type")
+  const { image } = await generateImage({
+    model: createAI({ binding: env.AI }).routed(
+      createOpenAI({ apiKey: "unused" }).image(AVATAR_IMAGE_MODEL_ID),
+      {
+        id: "default",
+        vendorKey: "gateway",
+        ...gatewayLogFields(correlation)
       }
-    } as Parameters<Ai["run"]>[1]
-  )) as { image?: string };
-
-  if (!res?.image) {
-    throw new Error("image model returned no image data");
-  }
-  const binary = atob(res.image);
-  const data = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
-  return data;
+    ),
+    prompt,
+    // The model makes nothing much smaller than this, and people see an avatar at a
+    // fraction of it, so the lowest quality is enough.
+    size: "1024x1024",
+    providerOptions: { openai: { quality: "low", outputFormat: "jpeg" } }
+  });
+  return new Uint8Array(image.uint8Array);
 }

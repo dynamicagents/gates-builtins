@@ -104,6 +104,11 @@ export default {
   Slack. Onboarding's is the place to say how to reach the admins: it sends people to
   "the admin channel" without naming it, since most of them can't see a private one.
 
+Avatars are not configured. Agents Admin makes them with OpenAI's `gpt-image-2.6-flare`,
+paid for as an `openai/…` model is, whatever model the admin itself runs. A gate with
+neither an OpenAI key on its gateway nor credits can't generate one, and everything else
+works.
+
 The rest they read from the `options` `createGate` is given: the defaults they tell
 people, and the gate's own address, the only one they take tokens from. So a gate needs no
 `GATE_ORIGINS`.
