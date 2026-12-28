@@ -395,12 +395,7 @@ export async function agentsRepin(
 // ---------------------------------------------------------------------------
 
 export async function agentsDomainsList(): Promise<ToolResult> {
-  return {
-    approvedDomains: await getAllowedRemoteAgentDomains(),
-    note:
-      "Each entry covers that domain and all its subdomains. " +
-      "An empty list means no custom (remote) agents are approved."
-  };
+  return { approvedDomains: await getAllowedRemoteAgentDomains() };
 }
 
 export async function agentsDomainsAdd(args: {
@@ -409,10 +404,7 @@ export async function agentsDomainsAdd(args: {
   try {
     return {
       ok: true,
-      approvedDomains: await approveAgentDomain(args.domain),
-      note:
-        "Every approved domain covers all its subdomains. " +
-        "Only add domains your organization fully controls."
+      approvedDomains: await approveAgentDomain(args.domain)
     };
   } catch (err) {
     if (err instanceof InvalidEndpointError) return { error: err.message };
@@ -490,15 +482,6 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
   const { defaultTaskDeadlineSeconds, defaultContextScope } = deps.options;
   const { platform } = deps.adapter;
   const defaultDeadline = duration(defaultTaskDeadlineSeconds);
-  // Shared safety note appended to each agents_domains_* description.
-  const domainsHelp =
-    "Each approved domain covers that domain and all its subdomains (e.g. " +
-    "approving 'myorg.workers.dev' allows any agent hosted under it). Only add " +
-    "domains your organization fully controls: A2A trusts the endpoint domain " +
-    "for cryptographic key verification, so any subdomain of an approved entry " +
-    "can host a verified agent. Shared platform roots (workers.dev, etc.) are " +
-    "permanently blocked regardless. An empty list disables all remote agents.";
-
   return {
     agents_read: tool({
       description: "List or look up agents. Omit `name` to list all.",
@@ -520,7 +503,10 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
             "Agent name must be a lowercase slug (a-z, 0-9, _ or -)"
           )
           .describe("Unique agent name"),
-        displayName: z.string().optional(),
+        displayName: z
+          .string()
+          .optional()
+          .describe("Omit to use the name on the agent's card"),
         a2aEndpoint: z
           .string()
           .describe(
@@ -551,9 +537,10 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           .positive()
           .optional()
           .describe(
-            "How long this agent gets to finish one turn before the gate " +
-              `stops the task, in seconds. Omit for the default, ${defaultDeadline}. Any ` +
-              "positive whole number; there is no upper limit."
+            "How long this agent gets to finish one turn before the gate stops " +
+              "the task, in seconds. Any positive whole number: there is no upper " +
+              "limit, and no agent without one. The clock stops while the agent " +
+              `waits for a person's answer. Omit for the default, ${defaultDeadline}.`
           ),
         contextScope: z
           .enum(CONTEXT_SCOPES)
@@ -613,25 +600,17 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           .positive()
           .optional()
           .describe(
-            "Change how long this agent gets to finish one turn before the " +
-              "gate stops the task, in seconds. Omit to leave it " +
-              `unchanged; pass ${defaultTaskDeadlineSeconds} to put it back to the default, ${defaultDeadline}. Any ` +
-              "positive whole number; there is no upper limit. The new " +
-              "value applies to the agent's next turns: a turn already running " +
-              "keeps the limit it started with."
+            "As in agents_create. Omit to leave it unchanged; pass " +
+              `${defaultTaskDeadlineSeconds} to put it back to the default, ${defaultDeadline}. ` +
+              "A turn already running keeps the limit it started with."
           ),
         contextScope: z
           .enum(CONTEXT_SCOPES)
           .optional()
           .describe(
-            "Change which messages share one session with this agent: " +
-              "`agent` (one session across every channel), `channel` (one per " +
-              `channel, shared by its threads) or \`thread\` (one per ${platform} ` +
-              "thread), as agents_create describes. Omit to leave it " +
-              "unchanged. It applies to tasks started after the change: a task " +
-              "already open stays in its session. Sessions under the old scope " +
-              "are not continued under the new one; the agent's long-term " +
-              "memory carries over."
+            "As in agents_create. Omit to leave it unchanged. A task already open " +
+              "stays in its session, and sessions under the old scope are not " +
+              "continued under the new one; the agent's long-term memory carries over."
           )
       }),
       execute: (args) => agentsUpdate(deps, args)
@@ -685,17 +664,25 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
         "advertises. Use when an agent's replies are not delivered because its " +
         'token "does not name the agent\'s pinned signing key": its operator ' +
         "rotated the key. Nothing but the pin changes — the endpoint, " +
-        "tenant, channels and avatar are untouched.",
+        "tenant, channels and avatar are untouched, where deleting the agent and " +
+        "registering it again would lose the last two.",
       inputSchema: z.object({ name: z.string() }),
       execute: (args) => agentsRepin(deps, args)
     }),
     agents_domains_list: tool({
-      description: `List approved domains for remote (custom) A2A agents. ${domainsHelp}`,
+      description:
+        "List the domains custom agents may be hosted on. With none, no custom " +
+        "agent can be registered or called.",
       inputSchema: z.object({}),
       execute: () => agentsDomainsList()
     }),
     agents_domains_add: tool({
-      description: `Approve a domain for remote (custom) A2A agents. ${domainsHelp}`,
+      description:
+        "Approve a domain custom agents may be hosted on: it and all its " +
+        "subdomains, so 'myorg.workers.dev' allows any agent hosted under it. Any " +
+        "of them can then host a verified agent, so only approve a domain your " +
+        "organization fully controls. Shared platform roots (workers.dev, etc.) " +
+        "are refused.",
       inputSchema: z.object({
         domain: z
           .string()
@@ -704,7 +691,8 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
       execute: (args) => agentsDomainsAdd(args)
     }),
     agents_domains_remove: tool({
-      description: `Remove a domain from the remote-agent approved list. ${domainsHelp}`,
+      description:
+        "Withdraw an approved domain. Agents hosted on it stop working at once.",
       inputSchema: z.object({
         domain: z.string().describe("Domain to remove from the approved list")
       }),

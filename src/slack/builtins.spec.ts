@@ -62,7 +62,7 @@ describe("the built-in agents", () => {
     // Each soul is the system prompt, with what its own gate says and what its
     // people added to it, and only to it.
     expect(offered("admin").system).toContain(
-      `${adminSoul(OPTIONS, platform)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
+      `${adminSoul(platform)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
     );
     expect(offered("onboarding").system).toContain(
       onboardingSoul(platform, onboarding.linkChannel(adminChannelId))

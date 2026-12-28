@@ -70,10 +70,10 @@ export class AdminIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
 
   protected definitionDefaults(): DefinitionDefaults {
-    const { adapter, options } = builtinsConfig();
+    const { adapter } = builtinsConfig();
     return {
       soul: withAddition(
-        adminSoul(options, adapter.platform),
+        adminSoul(adapter.platform),
         configOf("admin").addToSoul
       )
     };
