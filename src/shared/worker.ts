@@ -1,4 +1,9 @@
-import type { AgentManifest, TaskAgent } from "@dynamicagents/agents-core/a2a";
+import {
+  parsePrivateJwk,
+  publicCardJwks,
+  type AgentManifest,
+  type TaskAgent
+} from "@dynamicagents/agents-core/a2a";
 import {
   createA2AWorker,
   defineAgent,
@@ -7,11 +12,9 @@ import {
 import { endpointUrl } from "@dynamicagents/g2a-protocol";
 import type { GateBuiltins } from "@dynamicagents/gates-core";
 import type { BuiltinsAdapter } from "./adapter.js";
-import { manifest as adminManifest } from "./admin/manifest.js";
 import { builtinsConfig } from "./config.js";
 import type { BuiltinsEnv } from "./env.js";
 import { isBuiltinIdentity, type BuiltinTenant } from "./identity.js";
-import { manifest as onboardingManifest } from "./onboarding/manifest.js";
 
 /**
  * Where the built-ins answer, on the gate's own origin.
@@ -31,9 +34,6 @@ export function builtinEndpoint(issuer: string): string {
   return endpointUrl(issuer, AGENTS_RPC_PATH);
 }
 
-/** The key gates-core verifies a built-in's callback against. */
-type CallbackKey = ReturnType<GateBuiltins["callbackKey"]>;
-
 /**
  * The public half of the built-ins' signing key, and where it is published: read
  * straight off the secret rather than fetched from the gate's own `jku`.
@@ -41,30 +41,45 @@ type CallbackKey = ReturnType<GateBuiltins["callbackKey"]>;
 export function builtinCallbackKey(
   env: Pick<BuiltinsEnv, "A2A_SIGNING_KEY">,
   origin: string
-): CallbackKey {
-  const { d: _d, ...jwk } = JSON.parse(
-    env.A2A_SIGNING_KEY
-  ) as CallbackKey["jwk"];
-  if (!jwk.kid) throw new Error("A2A_SIGNING_KEY must include a `kid`");
-  return { jku: endpointUrl(origin, AGENTS_JWKS_PATH), kid: jwk.kid, jwk };
+): ReturnType<GateBuiltins["callbackKey"]> {
+  const key = parsePrivateJwk(env.A2A_SIGNING_KEY);
+  const [jwk] = publicCardJwks(key).keys;
+  return { jku: endpointUrl(origin, AGENTS_JWKS_PATH), kid: key.kid, jwk };
 }
 
-/**
- * The stub card served at `/.well-known/agent-card.json`. It describes the
- * deployment, not an agent, so it names every tenant for a human reading it.
- */
-const hostManifest = (tenants: readonly string[]): AgentManifest => ({
-  name: "Dynamic Agents gate",
-  description:
-    "The Dynamic Agents gate's built-in agents. Call GetExtendedAgentCard " +
-    `with a tenant id for an agent's own card. Tenants: ${tenants.join(", ")}. ` +
-    "They accept tokens minted by this gate for them, and no other.",
+/** A card. Its name and what it is for are all that differ, and all anybody reads. */
+const card = (name: string, description: string): AgentManifest => ({
+  name,
+  description,
   version: "1.0.0",
   capabilities: { streaming: false, pushNotifications: true, extensions: [] },
   defaultInputModes: ["text/plain"],
   defaultOutputModes: ["text/plain"],
   skills: []
 });
+
+const adminCard = card(
+  "Agents Admin",
+  "Manages the gate's agents: registers, updates and removes them, attaches them to " +
+    "channels, and approves the domains they may be hosted on."
+);
+
+const onboardingCard = card(
+  "Onboarding Agent",
+  "Explains how Dynamic Agents works, and points people to the right channel or agent."
+);
+
+/**
+ * The card served at `/.well-known/agent-card.json`. It describes the deployment, not
+ * an agent, so it names every tenant for a human reading it.
+ */
+const hostCard = (tenants: readonly string[]) =>
+  card(
+    "Dynamic Agents gate",
+    "The Dynamic Agents gate's built-in agents. Call GetExtendedAgentCard " +
+      `with a tenant id for an agent's own card. Tenants: ${tenants.join(", ")}. ` +
+      "They accept tokens minted by this gate for them, and no other."
+  );
 
 /**
  * Mount a built-in, refusing any caller the gate did not mint for it.
@@ -120,18 +135,16 @@ function onboardingHosts(env: BuiltinsEnv) {
  * task hosts call back over HTTP to `/a2a/notifications` like any remote agent.
  */
 export function mountBuiltins(adapter: BuiltinsAdapter) {
-  const agents = [
-    builtin(adapter, "admin", adminManifest, (env) => env.AdminHost)
-  ];
+  const agents = [builtin(adapter, "admin", adminCard, (env) => env.AdminHost)];
   const tenants = ["`admin` (the agent registry)"];
   if (adapter.onboarding) {
     agents.push(
-      builtin(adapter, "onboarding", onboardingManifest, onboardingHosts)
+      builtin(adapter, "onboarding", onboardingCard, onboardingHosts)
     );
     tenants.push("`onboarding` (the direct-message concierge)");
   }
   return createA2AWorker<BuiltinsEnv>({
-    manifest: hostManifest(tenants),
+    manifest: hostCard(tenants),
     agents,
     rpcPath: AGENTS_RPC_PATH,
     jwksPath: AGENTS_JWKS_PATH,

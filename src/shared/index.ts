@@ -10,8 +10,10 @@ export type { BuiltinsEnv } from "./env.js";
 
 // The Durable Object classes, for a gate's entry module to export by name:
 // onboarding's only when the adapter has that agent. Nothing binds a session.
-export { AdminHost } from "./admin/host.js";
-export { AdminIdentity, AdminSession } from "./admin/agent.js";
-export { OnboardingHost } from "./onboarding/host.js";
-export { OnboardingIdentity, OnboardingSession } from "./onboarding/agent.js";
+export { AdminHost, AdminIdentity, AdminSession } from "./admin/agent.js";
+export {
+  OnboardingHost,
+  OnboardingIdentity,
+  OnboardingSession
+} from "./onboarding/agent.js";
 export { AvatarStore } from "./avatar-store.js";

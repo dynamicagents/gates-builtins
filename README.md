@@ -6,8 +6,7 @@ The agents a Dynamic Agents gate comes with, hosted in the gate's own Worker:
 - **Onboarding** answers whoever writes to the gate directly. A gate has it when its
   adapter does.
 
-The agents are the same on every gate. What an adapter changes in them, or adds to them,
-is its own subpath, named after the adapter as in
+The agents are the same on every gate. What an adapter changes in them is its own subpath, named after the adapter as in
 [`@dynamicagents/gates-adapters`](https://github.com/dynamicagents/gates-adapters). There
 is no root export.
 
@@ -191,11 +190,9 @@ import {
   type BuiltinsConfig
 } from "@dynamicagents/gates-builtins/shared";
 
-const fooBuiltinsAdapter: BuiltinsAdapter<Env> = {
-  // The platform, as the agents' souls and tools name it.
-  words: { platform: "Bar", workspace: "Bar space" },
-  // The same function the adapter gives gates-core.
-  sanitize: sanitizeBarText,
+const fooBuiltinsAdapter: BuiltinsAdapter = {
+  // The platform, as the agents name it.
+  platform: "Bar",
   // Why a display name somebody chose is refused, or null.
   refuseDisplayName: (name) =>
     name.includes("@all") ? "A display name cannot mention @all." : null,
@@ -215,10 +212,9 @@ export function fooBuiltins(config: FooBuiltinsConfig): GateBuiltins<Env> {
 }
 ```
 
-[`src/shared/adapter.ts`](src/shared/adapter.ts) says what each member must do, and that
-onboarding may bring tools of its own. A gate then calls `fooBuiltins`, and exports the
-classes above from `./shared` and binds them: all of them, or without the `Onboarding…` ones
-when the adapter has no such agent.
+[`src/shared/adapter.ts`](src/shared/adapter.ts) says what each member must do. A gate then
+calls `fooBuiltins`, and exports the classes above from `./shared` and binds them: all of
+them, or without the `Onboarding…` ones when the adapter has no such agent.
 
 ## Testing a gate
 
@@ -226,42 +222,16 @@ Workers AI has no local mode, so a gate's specs run its built-ins on a scripted 
 Everything else is the real thing: a signed Slack message goes in, through the gate and
 the agent, and the reply comes out.
 
-Give the pool a Worker that also exports the scripted classes:
-
-```ts
-// test/worker.ts
-export * from "../src/index";
-export { default } from "../src/index";
-export {
-  TestAdminIdentity,
-  TestAdminSession,
-  TestOnboardingIdentity,
-  TestOnboardingSession
-} from "@dynamicagents/gates-builtins/slack/testing";
-```
-
-and point the two identity bindings at them. The two session bindings exist for tests
-only: the pool makes a Durable Object class of a bound class alone.
+The two session classes have no binding, so the pool has to be told of them:
 
 ```ts
 // vitest.config.ts
 cloudflareTest({
   wrangler: { configPath: "./wrangler.jsonc" },
-  main: "./test/worker.ts",
   remoteBindings: false,
-  miniflare: {
-    durableObjects: {
-      AdminIdentity: { className: "TestAdminIdentity", useSQLite: true },
-      OnboardingIdentity: {
-        className: "TestOnboardingIdentity",
-        useSQLite: true
-      },
-      TEST_ADMIN_SESSION: { className: "TestAdminSession", useSQLite: true },
-      TEST_ONBOARDING_SESSION: {
-        className: "TestOnboardingSession",
-        useSQLite: true
-      }
-    }
+  additionalExports: {
+    AdminSession: "DurableObject",
+    OnboardingSession: "DurableObject"
   }
 });
 ```
@@ -274,11 +244,13 @@ import { useStorageReset } from "@dynamicagents/gates-core/testing";
 import {
   SCRIPTED_REPLY,
   eventually,
-  stubSlack
+  stubSlack,
+  useScriptedModels
 } from "@dynamicagents/gates-builtins/slack/testing";
 import { afterEach, expect, it, vi } from "vitest";
 
 useStorageReset();
+useScriptedModels();
 afterEach(() => vi.unstubAllGlobals());
 
 it("answers in the admin channel", async () => {
@@ -294,8 +266,8 @@ it("answers in the admin channel", async () => {
 
 The scripted model answers `tool:<name> <json>` by calling that tool and saying what it
 returned, `ask:<question>` by asking it, `boom` by failing, and anything else with
-`SCRIPTED_REPLY`. `modelOffers()` is what each agent's model was shown: its system
-prompt and its tools.
+`SCRIPTED_REPLY`. `modelOffers()` is what each agent's model was shown in this case: its
+system prompt and its tools.
 
 ## Working on this package
 

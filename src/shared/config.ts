@@ -1,6 +1,5 @@
 import type { GateOptions } from "@dynamicagents/gates-core";
 import type { BuiltinsAdapter, OnboardingAdapter } from "./adapter.js";
-import type { BuiltinsEnv } from "./env.js";
 import type { BuiltinTenant } from "./identity.js";
 
 /**
@@ -31,9 +30,9 @@ export interface BuiltinConfig {
 }
 
 /** What `createBuiltins` takes. */
-export interface BuiltinsConfig<Env extends BuiltinsEnv = BuiltinsEnv> {
+export interface BuiltinsConfig {
   /** What the gate's adapter changes in the built-ins, and which ones it has. */
-  adapter: BuiltinsAdapter<Env>;
+  adapter: BuiltinsAdapter;
   /** The same options object `createGate` is given. */
   options: GateOptions;
   /** Agents Admin: manages the registry, from the admin channel. */
@@ -60,22 +59,15 @@ let installed: BuiltinsConfig | undefined;
  * so an onboarding agent only one of them has is refused here, as the Worker loads,
  * and not when somebody first writes to it.
  */
-export function installConfig<Env extends BuiltinsEnv>(
-  config: BuiltinsConfig<Env>
-): void {
-  if (config.adapter.onboarding && !config.onboarding) {
+export function installConfig(config: BuiltinsConfig): void {
+  const { adapter, onboarding } = config;
+  if (Boolean(adapter.onboarding) !== Boolean(onboarding)) {
     throw new Error(
-      "the built-ins are missing `onboarding`: this gate's adapter has an " +
-        "onboarding agent, so give it a model"
+      "the built-ins take `onboarding` when the gate's adapter has an onboarding " +
+        `agent, and only then: this one has ${onboarding ? "none" : "one, so give it a model"}`
     );
   }
-  if (config.onboarding && !config.adapter.onboarding) {
-    throw new Error(
-      "the built-ins were given `onboarding`, and this gate's adapter has no " +
-        "onboarding agent"
-    );
-  }
-  installed = config as BuiltinsConfig;
+  installed = config;
 }
 
 /** The installed configuration. Throws before the built-ins have been created. */

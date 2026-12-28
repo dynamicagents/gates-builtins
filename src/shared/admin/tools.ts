@@ -11,15 +11,14 @@ import {
   attachAgentChannel,
   detachAgentChannel,
   getAgent,
-  getAgentChannels,
   getAllowedRemoteAgentDomains,
   InvalidEndpointError,
   isAdminChannel,
   listAgents,
-  listChannelsForAgents,
   registerAgent,
   unregisterAgent,
   updateAgent,
+  type verifyAgent,
   withdrawAgentDomain,
   type AgentRow,
   type CardSigningPin,
@@ -29,11 +28,8 @@ import {
 import type { BuiltinsAdapter } from "../adapter.js";
 import { duration } from "../duration.js";
 import { isBuiltinName, shownName } from "../identity.js";
-import {
-  buildAvatarPrompt,
-  buildAgentAvatarPrompt,
-  type GeneratedImage
-} from "./avatar.js";
+import { withChannels } from "../registry.js";
+import { avatarPrompt } from "./avatar.js";
 
 /**
  * Admin tools: registry CRUD on the gate's registry. One flat, single-purpose tool
@@ -62,44 +58,20 @@ export interface AdminToolDeps {
     GateOptions,
     "publicOrigin" | "defaultTaskDeadlineSeconds" | "defaultContextScope"
   >;
+  /** gates-core's `verifyAgent`. Injected so the handlers are testable offline. */
+  verifyEndpoint: typeof verifyAgent;
   /**
-   * Validates a custom agent's endpoint (SSRF policy) and verifies its signed
-   * AgentCard, returning the signing identity to pin. Injected so the pure
-   * handlers stay offline-testable; a gate binds it to gates-core's `verifyAgent`.
+   * Generate an avatar and store it as `name`'s: `"admin"`, or a custom agent's
+   * name. Returns its path on the gate. Injected for the same reason.
    */
-  verifyEndpoint: EndpointVerifier;
-  /**
-   * Generate an avatar image from a prompt (Workers AI). Injected side-effect
-   * seam, present only in a gate. When this or {@link storeIcon} is absent,
-   * avatar generation (`self_set_avatar` and `agents_regenerate_avatar`) returns
-   * a "not available" error at runtime.
-   */
-  generateImage?: (prompt: string) => Promise<GeneratedImage>;
-  /**
-   * Persist a generated avatar in the avatar store; returns its key. `name` is
-   * `"admin"` (the admin's own avatar) or a custom agent's name: icons are
-   * pruned per agent.
-   */
-  storeIcon?: (
-    img: GeneratedImage,
-    name: string
-  ) => Promise<{ key: string; contentType: string }>;
+  makeAvatar(name: string, prompt: string): Promise<string>;
 }
-
-/**
- * Verify a remote agent endpoint + signed card; resolves to pin and card-derived
- * metadata. Given `pinned`, it refuses a card signed by any other key.
- */
-export type EndpointVerifier = (
-  endpoint: string,
-  tenantId: string,
-  pinned?: CardSigningPin
-) => Promise<VerifiedAgentCard>;
 
 type ToolResult = Record<string, unknown>;
 
-function shape(a: AgentRow, channels: string[]): ToolResult {
-  return {
+/** Agent rows for the model: small, with each one's channels. */
+async function presentAll(agents: AgentRow[]): Promise<ToolResult[]> {
+  return (await withChannels(agents)).map((a) => ({
     name: a.name,
     kind: a.kind,
     displayName: shownName(a),
@@ -110,13 +82,12 @@ function shape(a: AgentRow, channels: string[]): ToolResult {
     contextScope: a.contextScope,
     a2aEndpoint: a.a2aEndpoint,
     tenantId: a.tenantId,
-    channels
-  };
+    channels: a.channels
+  }));
 }
 
-/** Shape an agent row for the model (small, with its channel attachments). */
-async function present(a: AgentRow): Promise<ToolResult> {
-  return shape(a, await getAgentChannels(a.name));
+async function present(agent: AgentRow): Promise<ToolResult> {
+  return (await presentAll([agent]))[0];
 }
 
 /**
@@ -132,31 +103,6 @@ function ensureUsableName(
   const error =
     displayName === undefined ? null : adapter.refuseDisplayName(displayName);
   return error === null ? null : { error };
-}
-
-/**
- * Reject a value that is not a deadline at all. A type sanity check, not a policy
- * on the range: how long an agent may take is the operator's business, so there is
- * no upper bound and nothing is clamped: a nonsense value comes back as a tool
- * result the model can read and retry, rather than a zod schema failure it cannot.
- *
- * It names the default as a number to pass, since both writes return this and
- * omitting the field means the default only on `agents_create`.
- */
-function ensureValidDeadline(
-  { options }: AdminToolDeps,
-  seconds?: number
-): ToolResult | null {
-  if (seconds === undefined) return null;
-  if (!Number.isInteger(seconds) || seconds <= 0) {
-    return {
-      error:
-        "taskDeadlineSeconds must be a whole number of seconds greater than " +
-        `zero. Pass ${options.defaultTaskDeadlineSeconds} for the default, ` +
-        `${duration(options.defaultTaskDeadlineSeconds)}.`
-    };
-  }
-  return null;
 }
 
 /** What an agent was pinned to when it was registered, if it was. */
@@ -200,19 +146,9 @@ async function requireWritableAgent(
 // ---------------------------------------------------------------------------
 
 export async function agentsRead(args: { name?: string }): Promise<ToolResult> {
-  if (args.name) {
-    const a = await getAgent(args.name);
-    return { agents: a ? [await present(a)] : [] };
-  }
-  const rows = await listAgents();
-  const channelRows = await listChannelsForAgents(rows.map((r) => r.name));
-  const byAgent = new Map<string, string[]>();
-  for (const { agentName, channelId } of channelRows) {
-    const entry = byAgent.get(agentName);
-    if (entry) entry.push(channelId);
-    else byAgent.set(agentName, [channelId]);
-  }
-  return { agents: rows.map((a) => shape(a, byAgent.get(a.name) ?? [])) };
+  const one = args.name ? await getAgent(args.name) : null;
+  const agents = args.name ? (one ? [one] : []) : await listAgents();
+  return { agents: await presentAll(agents) };
 }
 
 export type AgentsCreateArgs = {
@@ -231,19 +167,14 @@ export async function agentsCreate(
 ): Promise<ToolResult> {
   const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
-  const badDeadline = ensureValidDeadline(deps, args.taskDeadlineSeconds);
-  if (badDeadline) return badDeadline;
 
   if (isBuiltinName(args.name))
     return { error: `"${args.name}" is a reserved built-in agent name.` };
   if (await getAgent(args.name))
     return { error: `An agent named "${args.name}" already exists.` };
-  const tenantId = args.tenantId.trim();
-  if (!tenantId)
-    return { error: "A tenant id is required to register a custom agent." };
   let verified: VerifiedAgentCard;
   try {
-    verified = await deps.verifyEndpoint(args.a2aEndpoint, tenantId);
+    verified = await deps.verifyEndpoint(args.a2aEndpoint, args.tenantId);
   } catch (err) {
     return verificationFailed(err);
   }
@@ -258,7 +189,7 @@ export async function agentsCreate(
     // was used, and the agent's own card named the path. Storing the input would
     // put a guess where dispatch and the `aud` both read from.
     a2aEndpoint: verified.endpoint,
-    tenantId,
+    tenantId: args.tenantId,
     notifyOn: args.notifyOn,
     // Omitted, gates-core writes the gate's own default, so the stored row
     // always names the budget the agent is held to.
@@ -287,8 +218,6 @@ export async function agentsUpdate(
 ): Promise<ToolResult> {
   const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
-  const badDeadline = ensureValidDeadline(deps, args.taskDeadlineSeconds);
-  if (badDeadline) return badDeadline;
 
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
@@ -303,7 +232,7 @@ export async function agentsUpdate(
   // actually exist there. Skipping it would let a typo register cleanly and
   // fail on the next dispatch instead.
   let verified: VerifiedAgentCard | undefined;
-  const tenantId = args.tenantId?.trim() ?? target.tenantId;
+  const tenantId = args.tenantId ?? target.tenantId;
   // Re-verify whenever an endpoint was *supplied*, rather than when it differs
   // from the stored one. The stored value is resolved from the agent's card and
   // the argument is a raw URL whose path is ignored, so comparing them compares
@@ -311,9 +240,6 @@ export async function agentsUpdate(
   // would read as a change, and passing the resolved endpoint verbatim would
   // read as no change even if the card has since moved.
   if (args.a2aEndpoint !== undefined || tenantId !== target.tenantId) {
-    if (!tenantId) {
-      return { error: `A tenant id is required for "${args.name}".` };
-    }
     try {
       // With no new URL, re-resolve against the origin already registered.
       verified = await deps.verifyEndpoint(
@@ -349,11 +275,9 @@ export async function agentsUpdate(
   return { ok: true, agent: updated ? await present(updated) : null };
 }
 
-export type AgentsAllowChannelArgs = { name: string; channelId: string };
-
 export async function agentsAllowChannel(
   { adapter }: AdminToolDeps,
-  args: AgentsAllowChannelArgs
+  args: { name: string; channelId: string }
 ): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
@@ -373,57 +297,45 @@ export async function agentsAllowChannel(
   return { ok: true, agent: await present(target) };
 }
 
-export type AgentsRevokeChannelArgs = { name: string; channelId: string };
-
-export async function agentsRevokeChannel(
-  args: AgentsRevokeChannelArgs
-): Promise<ToolResult> {
+export async function agentsRevokeChannel(args: {
+  name: string;
+  channelId: string;
+}): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
   await detachAgentChannel(args.name, args.channelId);
   return { ok: true, agent: await present(target) };
 }
 
-export type AgentsRegenerateAvatarArgs = {
-  name: string;
-  instructions?: string;
-};
-
 export async function agentsRegenerateAvatar(
   deps: AdminToolDeps,
-  args: AgentsRegenerateAvatarArgs
+  args: { name: string; instructions?: string }
 ): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
-  const prompt = buildAgentAvatarPrompt({
-    platform: deps.adapter.words.platform,
-    agentName: target.name,
-    displayName: target.displayName,
-    instructions: args.instructions
-  });
-  const result = await generateAndStoreIcon(deps, target.name, prompt);
+  const result = await newAvatar(
+    deps,
+    target.name,
+    `an AI assistant named "${target.displayName ?? target.name}" — a friendly, distinctive mascot or emblem representing this agent's persona.`,
+    args.instructions
+  );
   if ("error" in result) return result;
-  const updated = await updateAgent(args.name, { iconUrl: result.iconUrl });
   return {
     ok: true,
-    agent: updated ? await present(updated) : null,
+    agent: await present({ ...target, ...result }),
     note: `Avatar generated for "${args.name}" — it appears on the agent's next reply.`
   };
 }
 
-export type AgentsDeleteArgs = { name: string };
-
 /** Delete a custom agent and its channel mappings. */
-export async function agentsDelete(
-  args: AgentsDeleteArgs
-): Promise<ToolResult> {
+export async function agentsDelete(args: {
+  name: string;
+}): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
   await unregisterAgent(args.name);
   return { ok: true, deleted: args.name };
 }
-
-export type AgentsRepinArgs = { name: string };
 
 /**
  * Re-read a custom agent's AgentCard and pin the signing identity it now
@@ -444,7 +356,7 @@ export type AgentsRepinArgs = { name: string };
  */
 export async function agentsRepin(
   deps: AdminToolDeps,
-  args: AgentsRepinArgs
+  args: { name: string }
 ): Promise<ToolResult> {
   const target = await requireWritableAgent(args.name);
   if ("error" in target) return target;
@@ -518,50 +430,38 @@ export async function agentsDomainsRemove(args: {
 // Avatar generation, for the admin's own and for custom agents'.
 // ---------------------------------------------------------------------------
 
-/**
- * Generate an avatar image and persist it in the avatar store under `name`,
- * returning its URL on the gate (`/icons/{name}/{key}.jpg`, served by that store).
- */
-async function generateAndStoreIcon(
-  deps: AdminToolDeps,
+/** Give `name` a new avatar, and return its URL on the gate. */
+async function newAvatar(
+  { adapter, options, makeAvatar }: AdminToolDeps,
   name: string,
-  prompt: string
+  subject: string,
+  instructions?: string
 ): Promise<{ iconUrl: string } | { error: string }> {
-  if (!deps.generateImage || !deps.storeIcon)
-    return { error: "Avatar generation is not available in this environment." };
-
-  let stored: { key: string; contentType: string };
   try {
-    const img = await deps.generateImage(prompt);
-    stored = await deps.storeIcon(img, name);
+    const prompt = avatarPrompt(adapter.platform, subject, instructions);
+    const iconUrl = options.publicOrigin + (await makeAvatar(name, prompt));
+    await updateAgent(name, { iconUrl });
+    return { iconUrl };
   } catch (err) {
     return { error: `Avatar generation failed: ${(err as Error).message}` };
   }
-
-  if (stored.contentType !== "image/jpeg")
-    throw new Error(`Unexpected avatar content type: ${stored.contentType}`);
-  return {
-    iconUrl: `${deps.options.publicOrigin}/icons/${name}/${stored.key}.jpg`
-  };
 }
 
 // ---------------------------------------------------------------------------
 // self_*: the admin agent mutates its OWN identity (avatar, display name).
 // ---------------------------------------------------------------------------
 
-export type SelfSetAvatarArgs = { instructions?: string };
-
 export async function selfSetAvatar(
   deps: AdminToolDeps,
-  args: SelfSetAvatarArgs
+  args: { instructions?: string }
 ): Promise<ToolResult> {
-  const prompt = buildAvatarPrompt({
-    platform: deps.adapter.words.platform,
-    instructions: args.instructions
-  });
-  const result = await generateAndStoreIcon(deps, "admin", prompt);
+  const result = await newAvatar(
+    deps,
+    "admin",
+    "a team's Dynamic Agents admin assistant — a friendly, professional mascot or emblem. It must have a robot face or head, but not be a literal human.",
+    args.instructions
+  );
   if ("error" in result) return result;
-  await updateAgent("admin", { iconUrl: result.iconUrl });
   return {
     ok: true,
     iconUrl: result.iconUrl,
@@ -569,19 +469,12 @@ export async function selfSetAvatar(
   };
 }
 
-export type SelfSetDisplayNameArgs = { displayName: string };
-
 export async function selfSetDisplayName(
   deps: AdminToolDeps,
-  args: SelfSetDisplayNameArgs
+  args: { displayName: string }
 ): Promise<ToolResult> {
   const rejected = ensureUsableName(deps, args.displayName);
   if (rejected) return rejected;
-
-  // Judged as it will be stored: gates-core stores a name that sanitizes to nothing as
-  // none at all, which would clear the current one and report success.
-  if (!deps.adapter.sanitize(args.displayName).trim())
-    return { error: "Display name cannot be empty." };
   const admin = await updateAgent("admin", { displayName: args.displayName });
   return {
     ok: true,
@@ -595,7 +488,7 @@ export async function selfSetDisplayName(
 /** Build the admin's tool set. Every tool, on the one admin instance. */
 export function buildAdminTools(deps: AdminToolDeps): ToolSet {
   const { defaultTaskDeadlineSeconds, defaultContextScope } = deps.options;
-  const { platform } = deps.adapter.words;
+  const { platform } = deps.adapter;
   const defaultDeadline = duration(defaultTaskDeadlineSeconds);
   // Shared safety note appended to each agents_domains_* description.
   const domainsHelp =
@@ -638,6 +531,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           ),
         tenantId: z
           .string()
+          .trim()
           .min(1)
           .describe(
             "Which agent at that endpoint (required). One endpoint can serve " +
@@ -653,6 +547,8 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           ),
         taskDeadlineSeconds: z
           .number()
+          .int()
+          .positive()
           .optional()
           .describe(
             "How long this agent gets to finish one turn before the gate " +
@@ -698,6 +594,7 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           ),
         tenantId: z
           .string()
+          .trim()
           .min(1)
           .optional()
           .describe(
@@ -712,6 +609,8 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
           ),
         taskDeadlineSeconds: z
           .number()
+          .int()
+          .positive()
           .optional()
           .describe(
             "Change how long this agent gets to finish one turn before the " +
@@ -812,8 +711,6 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
       execute: (args) => agentsDomainsRemove(args)
     }),
     // Self-service identity: the admin changes how it shows on the platform.
-    // `self_set_avatar` needs the image seams (guarded at runtime);
-    // `self_set_display_name` does not, so both are always registered.
     self_set_avatar: tool({
       description:
         `Change your own avatar (the admin agent's ${platform} presence). ` +
@@ -834,7 +731,11 @@ export function buildAdminTools(deps: AdminToolDeps): ToolSet {
         `Change your own display name (the admin agent's ${platform} presence). ` +
         "Takes effect on your next reply.",
       inputSchema: z.object({
-        displayName: z.string().describe("The admin agent's new display name")
+        displayName: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("The admin agent's new display name")
       }),
       execute: (args) => selfSetDisplayName(deps, args)
     })

@@ -1,19 +1,12 @@
-import {
-  hasSlackBroadcast,
-  sanitizeSlackText
-} from "@dynamicagents/gates-adapters/slack";
+import { hasSlackBroadcast } from "@dynamicagents/gates-adapters/slack";
 import type { BuiltinsAdapter } from "../shared/adapter.js";
-import type { SlackBuiltinsEnv } from "./env.js";
-import { buildReconcileTools } from "./reconcile.js";
 
 /** A direct message's id on Slack: `D…`, where a channel is `C…` or `G…`. */
 const DIRECT_MESSAGE = /^D[A-Z0-9]+$/;
 
-/** What the Slack adapter changes in the built-ins, and adds to them. */
+/** What the Slack adapter changes in the built-ins. */
 export const slackBuiltinsAdapter = {
-  words: { platform: "Slack", workspace: "Slack workspace" },
-
-  sanitize: sanitizeSlackText,
+  platform: "Slack",
 
   // Either spelling, `<!channel>` or a plain `@channel`. Channel-wide mentions are
   // all this and the adapter guard against: a name is made safe to render in Slack,
@@ -27,10 +20,6 @@ export const slackBuiltinsAdapter = {
 
   onboarding: {
     isDirectMessage: (channelId) => DIRECT_MESSAGE.test(channelId),
-    linkChannel: (channelId) => `<#${channelId}>`,
-    tools: {
-      build: buildReconcileTools,
-      changes: "`trigger_reconcile`, which asks for a directory sync"
-    }
+    linkChannel: (channelId) => `<#${channelId}>`
   }
-} satisfies BuiltinsAdapter<SlackBuiltinsEnv>;
+} satisfies BuiltinsAdapter;

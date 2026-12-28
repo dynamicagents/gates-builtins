@@ -3,9 +3,10 @@ import { StepAgent } from "@dynamicagents/agents-core/agent";
 import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
 import { verifyAgent } from "@dynamicagents/gates-core/agents";
 import type { ToolSet } from "ai";
-import { avatarStoreFor } from "../avatar-store.js";
+import { avatarStoreFor, iconPath } from "../avatar-store.js";
 import { builtinsConfig, configOf } from "../config.js";
-import type { ObjectEnv } from "../env.js";
+import type { BuiltinsEnv, ObjectEnv } from "../env.js";
+import { BuiltinHost } from "../host.js";
 import { callerKeyOf, isAdminKey } from "../identity.js";
 import { BuiltinSession } from "../session.js";
 import { withAddition } from "../soul.js";
@@ -46,9 +47,12 @@ export class AdminSession extends BuiltinSession {
         adapter,
         options,
         verifyEndpoint: verifyAgent,
-        generateImage: (prompt) => generateAvatar(this.env.AI, prompt),
-        storeIcon: (img, name) =>
-          avatarStoreFor(this.env).putIcon(img.data, img.contentType, name)
+        makeAvatar: async (name, prompt) => {
+          const jpeg = await generateAvatar(this.env.AI, prompt);
+          const store = avatarStoreFor(this.env);
+          const { key } = await store.putIcon(jpeg, "image/jpeg", name);
+          return iconPath(name, key);
+        }
       })
     };
   }
@@ -64,13 +68,12 @@ export class AdminSession extends BuiltinSession {
  */
 export class AdminIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
-  protected readonly auth = "api";
 
   protected definitionDefaults(): DefinitionDefaults {
     const { adapter, options } = builtinsConfig();
     return {
       soul: withAddition(
-        adminSoul(options, adapter.words),
+        adminSoul(options, adapter.platform),
         configOf("admin").addToSoul
       )
     };
@@ -79,4 +82,14 @@ export class AdminIdentity extends StepAgent<ObjectEnv> {
   protected harness(): Harness {
     return thinkHarness(this, AdminSession);
   }
+}
+
+/**
+ * The admin's task host, whose tasks run on `AdminIdentity`. One instance, named
+ * by the caller scope agents-core composes from the gate's origin and the identity
+ * key the gate mints (`{origin}#admin`).
+ */
+export class AdminHost extends BuiltinHost {
+  protected readonly hostBinding: keyof BuiltinsEnv = "AdminHost";
+  protected readonly stepAgentBinding: keyof BuiltinsEnv = "AdminIdentity";
 }

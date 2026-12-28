@@ -39,8 +39,22 @@ function deps(): AdminToolDeps {
       },
       displayName: "Stubbed Agent",
       endpoint: url
-    })
+    }),
+    makeAvatar: async (name) => `/icons/${name}/abc123def4567890.jpg`
   };
+}
+
+/** The same, with another verifier in the stub's place. */
+function depsWith(
+  verifyEndpoint: AdminToolDeps["verifyEndpoint"]
+): AdminToolDeps {
+  return { ...deps(), verifyEndpoint };
+}
+
+/** What a tool's schema makes of the arguments a model gave it. */
+function parse(name: string, args: object) {
+  const { inputSchema } = buildAdminTools(deps())[name];
+  return (inputSchema as z.ZodType).safeParse(args);
 }
 
 describe("admin tools: agents_create / agents_read", () => {
@@ -126,24 +140,18 @@ describe("admin tools: agents_create / agents_read", () => {
     ).toHaveProperty("error");
   });
 
-  it("verifies and stores the same tenant id, without the spaces around it", async () => {
-    const d = deps();
-    const verify = d.verifyEndpoint;
-    const verified: string[] = [];
-    d.verifyEndpoint = (url, tenant, pinned) => {
-      verified.push(tenant);
-      return verify(url, tenant, pinned);
-    };
-
-    await agentsCreate(d, {
+  it("takes a tenant id without the spaces around it, and none that is only spaces", () => {
+    const args = {
       name: "spaced-tenant",
       a2aEndpoint: "https://example.com/spaced-tenant",
-      tenantId: " main ",
       notifyOn: "mention"
-    });
-
-    expect(verified).toEqual(["main"]);
-    expect((await getAgent("spaced-tenant"))?.tenantId).toBe("main");
+    };
+    for (const tool of ["agents_create", "agents_update"]) {
+      expect(parse(tool, { ...args, tenantId: " main " }).data).toMatchObject({
+        tenantId: "main"
+      });
+      expect(parse(tool, { ...args, tenantId: "  " }).success).toBe(false);
+    }
   });
 
   it("adds and removes channels one at a time", async () => {
@@ -302,49 +310,22 @@ describe("admin tools: per-agent task deadline", () => {
     );
   });
 
-  it("refuses a value that is not a deadline, and has no upper bound", async () => {
-    const d = deps();
-    await agentsCreate(d, {
+  it("refuses a value that is not a deadline, and has no upper bound", () => {
+    const args = {
       name: "dl-guard-agent",
       a2aEndpoint: "https://example.com/dl-guard-agent",
       tenantId: "main",
-      notifyOn: "mention",
-      taskDeadlineSeconds: 1800
-    });
-
-    // Refused, never clamped, and the stored value is untouched.
-    for (const bad of [0, -60, 1800.5]) {
-      const res = (await agentsUpdate(d, {
-        name: "dl-guard-agent",
-        taskDeadlineSeconds: bad
-      })) as { error?: string };
-      expect(res.error).toContain("taskDeadlineSeconds");
-      expect(res.error).toContain("Pass 7200 for the default, 2 hours.");
-      expect((await getAgent("dl-guard-agent"))?.taskDeadlineSeconds).toBe(
-        1800
-      );
+      notifyOn: "mention"
+    };
+    for (const tool of ["agents_create", "agents_update"]) {
+      const takes = (taskDeadlineSeconds: number) =>
+        parse(tool, { ...args, taskDeadlineSeconds }).success;
+      // Refused, never clamped.
+      for (const bad of [0, -60, 1800.5]) expect(takes(bad)).toBe(false);
+      // A week is as legitimate as a minute: how long an agent may take is the
+      // operator's business.
+      for (const good of [1, 60, 604800]) expect(takes(good)).toBe(true);
     }
-
-    // The same guard runs on create, before anything is written.
-    const rejected = (await agentsCreate(d, {
-      name: "dl-guard-never",
-      a2aEndpoint: "https://example.com/dl-guard-never",
-      tenantId: "main",
-      notifyOn: "mention",
-      taskDeadlineSeconds: -1
-    })) as { error?: string };
-    expect(rejected.error).toContain("taskDeadlineSeconds");
-    expect(await getAgent("dl-guard-never")).toBeNull();
-
-    // A week is as legitimate as a minute: how long an agent may take is the
-    // operator's business, so there is no ceiling.
-    await agentsUpdate(d, {
-      name: "dl-guard-agent",
-      taskDeadlineSeconds: 604800
-    });
-    expect((await getAgent("dl-guard-agent"))?.taskDeadlineSeconds).toBe(
-      604800
-    );
   });
 
   it("refuses a built-in agent, and an agent that is not registered", async () => {
@@ -547,13 +528,6 @@ describe("admin tools: agents_delete and agents_repin", () => {
 });
 
 describe("admin tools: card-signing verification + pin (TOFU)", () => {
-  /** deps with an explicit endpoint verifier (signed-card check seam). */
-  function depsWith(
-    verifyEndpoint: AdminToolDeps["verifyEndpoint"]
-  ): AdminToolDeps {
-    return { adapter: FOO, options: OPTIONS, verifyEndpoint };
-  }
-
   it("persists the verified signing pin on register", async () => {
     const d = depsWith(async (url) => ({
       pin: {
@@ -707,12 +681,6 @@ describe("admin tools: card-signing verification + pin (TOFU)", () => {
 });
 
 describe("admin tools: derive displayName from card (iconUrl is never card-sourced)", () => {
-  function depsWith(
-    verifyEndpoint: AdminToolDeps["verifyEndpoint"]
-  ): AdminToolDeps {
-    return { adapter: FOO, options: OPTIONS, verifyEndpoint };
-  }
-
   it("uses card name as displayName and leaves iconUrl unset at register", async () => {
     const d = depsWith(async (url) => ({
       pin: {
@@ -806,23 +774,10 @@ describe("admin tools: derive displayName from card (iconUrl is never card-sourc
       notifyOn: "mention"
     });
     // Give the agent a gate-hosted avatar, then re-point the endpoint.
-    const withSeams: AdminToolDeps = {
-      ...d,
-      generateImage: async () => ({
-        data: new Uint8Array([9, 9, 9]),
-        contentType: "image/jpeg"
-      }),
-      storeIcon: async () => ({
-        key: "deadbeefdeadbeef",
-        contentType: "image/jpeg"
-      })
-    };
-    await agentsRegenerateAvatar(withSeams, {
-      name: "rederive-agent"
-    });
+    await agentsRegenerateAvatar(d, { name: "rederive-agent" });
     const generated = (await getAgent("rederive-agent"))?.iconUrl;
     expect(generated).toBe(
-      "https://gate.test/icons/rederive-agent/deadbeefdeadbeef.jpg"
+      "https://gate.test/icons/rederive-agent/abc123def4567890.jpg"
     );
 
     await agentsUpdate(d, {
@@ -989,38 +944,16 @@ describe("admin tools: agents_domains", () => {
   });
 });
 
-const okImage = {
-  data: new Uint8Array([1, 2, 3]),
-  contentType: "image/jpeg"
-};
-
-/** Tool deps with the image/store seams wired to in-memory fakes. */
-function avatarDeps(overrides: Partial<AdminToolDeps> = {}): AdminToolDeps {
-  return {
-    ...deps(),
-    generateImage: async () => okImage,
-    storeIcon: async () => ({
-      key: "abc123def4567890",
-      contentType: "image/jpeg"
-    }),
-    ...overrides
-  };
-}
-
 describe("admin tools: self_set_avatar", () => {
   it("generates, stores under the 'admin' name, and records the avatar URL", async () => {
-    const prompts: string[] = [];
-    const names: string[] = [];
-    const d = avatarDeps({
-      generateImage: async (p) => {
-        prompts.push(p);
-        return okImage;
-      },
-      storeIcon: async (_img, name) => {
-        names.push(name);
-        return { key: "abc123def4567890", contentType: "image/jpeg" };
+    const avatars: { name: string; prompt: string }[] = [];
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: async (name, prompt) => {
+        avatars.push({ name, prompt });
+        return `/icons/${name}/abc123def4567890.jpg`;
       }
-    });
+    };
 
     const res = (await selfSetAvatar(d, {
       instructions: "blue robot"
@@ -1029,30 +962,24 @@ describe("admin tools: self_set_avatar", () => {
     expect(res.iconUrl).toBe(
       "https://gate.test/icons/admin/abc123def4567890.jpg"
     );
-    expect(prompts[0]).toContain("admin assistant");
-    expect(prompts[0]).toContain("blue robot");
-    expect(names).toEqual(["admin"]);
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0].name).toBe("admin");
+    expect(avatars[0].prompt).toContain("Bar avatar");
+    expect(avatars[0].prompt).toContain("admin assistant");
+    expect(avatars[0].prompt).toContain("blue robot");
     expect((await getAgent("admin"))?.iconUrl).toBe(res.iconUrl);
   });
 
-  it("errors when the image seams are absent", async () => {
-    const d = deps(); // no generateImage/storeIcon
-    const res = (await selfSetAvatar(d, {})) as {
-      error?: string;
-    };
-    expect(res.error).toContain("not available");
-  });
-
   it("surfaces a friendly error when generation throws", async () => {
-    const d = avatarDeps({
-      generateImage: async () => {
-        throw new Error("model overloaded");
-      }
-    });
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: () => Promise.reject(new Error("model overloaded"))
+    };
     const res = (await selfSetAvatar(d, {})) as {
       error?: string;
     };
-    expect(res.error).toContain("Avatar generation failed");
+    expect(res.error).toBe("Avatar generation failed: model overloaded");
+    expect((await getAgent("admin"))?.iconUrl).toBeNull();
   });
 });
 
@@ -1066,19 +993,11 @@ describe("admin tools: self_set_display_name", () => {
     expect((await getAgent("admin"))?.displayName).toBe("Ops Bot");
   });
 
-  it("rejects an empty display name", async () => {
-    expect(
-      await selfSetDisplayName(deps(), { displayName: "   " })
-    ).toHaveProperty("error");
-  });
-
-  it("rejects a name that is nothing once cleaned, and keeps the current one", async () => {
-    await selfSetDisplayName(deps(), { displayName: "Ops Bot" });
-
-    expect(
-      await selfSetDisplayName(deps(), { displayName: "\u0000\u0007" })
-    ).toHaveProperty("error");
-    expect((await getAgent("admin"))?.displayName).toBe("Ops Bot");
+  it("rejects an empty display name", () => {
+    const takes = (displayName: string) =>
+      parse("self_set_display_name", { displayName }).success;
+    expect(takes("   ")).toBe(false);
+    expect(takes("Ops Bot")).toBe(true);
   });
 
   it("rejects a display name the adapter refuses, in its words", async () => {
@@ -1086,20 +1005,6 @@ describe("admin tools: self_set_display_name", () => {
       await selfSetDisplayName(deps(), { displayName: "Ops *all* Bot" })
     ).toEqual({ error: "A name cannot call *all*." });
     expect((await getAgent("admin"))?.displayName).toBeNull();
-  });
-});
-
-describe("admin tools: self_* tools are always registered", () => {
-  it("registers self_set_avatar and self_set_display_name with and without the image seams", () => {
-    const without = buildAdminTools(deps());
-    expect(Object.keys(without)).toEqual(
-      expect.arrayContaining(["self_set_avatar", "self_set_display_name"])
-    );
-
-    const withSeams = buildAdminTools(avatarDeps());
-    expect(Object.keys(withSeams)).toEqual(
-      expect.arrayContaining(["self_set_avatar", "self_set_display_name"])
-    );
   });
 });
 
@@ -1117,18 +1022,14 @@ describe("admin tools: agents_regenerate_avatar", () => {
   }
 
   it("generates an avatar and sets the custom agent's iconUrl", async () => {
-    const prompts: string[] = [];
-    const names: string[] = [];
-    const d = avatarDeps({
-      generateImage: async (p) => {
-        prompts.push(p);
-        return okImage;
-      },
-      storeIcon: async (_img, name) => {
-        names.push(name);
-        return { key: "abc123def4567890", contentType: "image/jpeg" };
+    const avatars: { name: string; prompt: string }[] = [];
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: async (name, prompt) => {
+        avatars.push({ name, prompt });
+        return `/icons/${name}/abc123def4567890.jpg`;
       }
-    });
+    };
     await registerAgentFor("paint-agent", d);
 
     const res = (await agentsRegenerateAvatar(d, {
@@ -1141,34 +1042,26 @@ describe("admin tools: agents_regenerate_avatar", () => {
     expect((await getAgent("paint-agent"))?.iconUrl).toBe(expected);
     // Prompt anchors on the agent's display name, not the "admin assistant";
     // stored under the agent's own name.
-    expect(prompts[0]).toContain("Stubbed Agent"); // the registered displayName
-    expect(prompts[0]).not.toContain("admin assistant");
-    expect(prompts[0]).toContain("teal owl");
-    expect(names).toEqual(["paint-agent"]);
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0].name).toBe("paint-agent");
+    expect(avatars[0].prompt).toContain("Stubbed Agent"); // the registered displayName
+    expect(avatars[0].prompt).not.toContain("admin assistant");
+    expect(avatars[0].prompt).toContain("teal owl");
   });
 
   it("rejects a built-in / reserved agent", async () => {
-    const d = avatarDeps();
+    const d = deps();
     expect(await agentsRegenerateAvatar(d, { name: "admin" })).toHaveProperty(
       "error"
     );
   });
 
   it("rejects an agent that is not registered", async () => {
-    const d = avatarDeps();
+    const d = deps();
     expect(
       await agentsRegenerateAvatar(d, {
         name: "nonexistent-agent"
       })
     ).toHaveProperty("error");
-  });
-
-  it("errors when the image seams are absent", async () => {
-    const d = deps();
-    await registerAgentFor("noseam-agent", d);
-    const res = (await agentsRegenerateAvatar(d, {
-      name: "noseam-agent"
-    })) as { error?: string };
-    expect(res.error).toContain("not available");
   });
 });

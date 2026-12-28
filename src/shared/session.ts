@@ -8,7 +8,7 @@ import type { BuiltinTenant } from "./identity.js";
 import { agentModel, transientChatError, withReasoning } from "./model.js";
 
 /**
- * The Definition tools a built-in withholds: every one that changes it.
+ * Which tools a built-in offers: every one but those that change what it is.
  *
  * A built-in's soul is the gate's code, not its users'. Being in the admin
  * channel is permission to manage the registry, not to rewrite what the admin
@@ -16,26 +16,10 @@ import { agentModel, transientChatError, withReasoning } from "./model.js";
  * a soul edit or an added skill would carry into every later conversation.
  * `definition_read` stays, so a built-in can say what it works by.
  *
- * agents-core exports none of these names, so they are spelled here, and
- * `src/slack/builtins.spec.ts` asserts which `definition_*` tools a built-in's
- * model is offered: a tool it adds or renames shows up there.
+ * One agents-core adds later is withheld too, until it is allowed here.
  */
-const WITHHELD_DEFINITION_TOOLS: ReadonlySet<string> = new Set([
-  "definition_set_soul",
-  "definition_add_skill",
-  "definition_remove_skill",
-  "definition_add_mcp",
-  "definition_remove_mcp"
-]);
-
-/** `tools` without the ones {@link WITHHELD_DEFINITION_TOOLS} names. */
-function withoutDefinitionEdits(tools: ToolSet): ToolSet {
-  return Object.fromEntries(
-    Object.entries(tools).filter(
-      ([name]) => !WITHHELD_DEFINITION_TOOLS.has(name)
-    )
-  );
-}
+const offered = (tool: string) =>
+  !tool.startsWith("definition_") || tool === "definition_read";
 
 /**
  * What every built-in's session shares: one A2A context's conversation, a facet
@@ -91,6 +75,8 @@ export abstract class BuiltinSession extends ThinkSessionAgent<ObjectEnv> {
   }
 
   override getTools(): ToolSet {
-    return withoutDefinitionEdits(super.getTools());
+    return Object.fromEntries(
+      Object.entries(super.getTools()).filter(([name]) => offered(name))
+    );
   }
 }

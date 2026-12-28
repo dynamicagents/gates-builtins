@@ -27,6 +27,11 @@ const ICON_CACHE_CONTROL =
 /** `/icons/{name}/{key}.{ext}`, where the key is {@link AvatarStore.putIcon}'s hash. */
 const ICON_PATH = /^\/icons\/([a-z0-9_-]+)\/([a-f0-9]{16})\.[a-z0-9]+$/;
 
+/** Where the avatar stored as `name`'s under `key` is served. Every one is a JPEG. */
+export function iconPath(name: string, key: string): string {
+  return `/icons/${name}/${key}.jpg`;
+}
+
 /** Whether a path is an avatar's, in that exact shape and no other. */
 export function isIconPath(pathname: string): boolean {
   return ICON_PATH.test(pathname);

@@ -28,28 +28,18 @@ export default defineConfig({
       // Nothing here needs a remote binding; left unset the pool would open a
       // remote connection per test file.
       remoteBindings: false,
+      // No binding names the sessions, and the pool makes a Durable Object class of
+      // an unbound export only when it is told to.
+      additionalExports: {
+        AdminSession: "DurableObject",
+        OnboardingSession: "DurableObject"
+      },
       miniflare: {
         bindings: {
           GATE_JWT_PRIVATE_KEY: TEST_GATE_JWT_PRIVATE_KEY,
           A2A_SIGNING_KEY: JSON.stringify(TEST_AGENT_PRIVATE_JWK),
           SLACK_BOT_TOKEN: "xoxb-test-token",
           SLACK_SIGNING_SECRET: "test-signing-secret"
-        },
-        // The README has why a gate's specs bind these four.
-        durableObjects: {
-          AdminIdentity: { className: "TestAdminIdentity", useSQLite: true },
-          OnboardingIdentity: {
-            className: "TestOnboardingIdentity",
-            useSQLite: true
-          },
-          TEST_ADMIN_SESSION: {
-            className: "TestAdminSession",
-            useSQLite: true
-          },
-          TEST_ONBOARDING_SESSION: {
-            className: "TestOnboardingSession",
-            useSQLite: true
-          }
         }
       }
     })

@@ -115,16 +115,18 @@ export function isAdminKey(key: string | undefined): boolean {
 }
 
 /**
- * The direct-message channel an onboarding key names, or null for anything else. The
- * adapter judges the channel, since only it knows how its platform writes one.
+ * Whether a key is onboarding's: its prefix, then a direct message's channel id. The
+ * adapter judges the id, since only it knows how its platform writes one.
  */
-export function onboardingChannelOf(
+export function isOnboardingKey(
   key: string | undefined,
   { onboarding }: Pick<BuiltinsAdapter, "onboarding">
-): string | null {
-  if (!key?.startsWith(ONBOARDING_PREFIX)) return null;
-  const channelId = key.slice(ONBOARDING_PREFIX.length);
-  return onboarding?.isDirectMessage(channelId) ? channelId : null;
+): boolean {
+  return (
+    key !== undefined &&
+    key.startsWith(ONBOARDING_PREFIX) &&
+    onboarding?.isDirectMessage(key.slice(ONBOARDING_PREFIX.length)) === true
+  );
 }
 
 /** Whether a verified identity is one the gate minted for `tenant`. */
@@ -136,5 +138,5 @@ export function isBuiltinIdentity(
   if (identity.kind !== BUILTIN_KIND) return false;
   return tenant === "admin"
     ? isAdminKey(identity.key)
-    : onboardingChannelOf(identity.key, adapter) !== null;
+    : isOnboardingKey(identity.key, adapter);
 }

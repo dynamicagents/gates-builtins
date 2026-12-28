@@ -2,6 +2,7 @@ import {
   env as ambientEnv,
   exports as ambientExports
 } from "cloudflare:workers";
+import { introspectWorkflow } from "cloudflare:test";
 import { vi } from "vitest";
 import type { SlackEnv } from "@dynamicagents/gates-adapters/slack";
 import { eventually } from "../../shared/testing/eventually.js";
@@ -112,10 +113,6 @@ export function stubSlack({
           event_ts: ts
         }
       });
-      // Imported here and not at the top: `cloudflare:test` loads the gate's entry
-      // module, which imports this kit for its scripted classes, and in that
-      // cycle whichever came second would be read before it had run.
-      const { introspectWorkflow } = await import("cloudflare:test");
       const runs = await introspectWorkflow(env.MESSAGE_WORKFLOW);
       try {
         const response = await worker.fetch(`${origin}/slack/events`, {

@@ -1,15 +1,11 @@
 import { ASK_USER_TOOL_NAME } from "@dynamicagents/agents-core/agent";
-import type { BuiltinsAdapter } from "./adapter.js";
 
 /** What the built-ins' souls have in common. */
 
 /** The opening identity every built-in soul starts with, so they do not drift. */
-export const constitution = ({
-  platform,
-  workspace
-}: BuiltinsAdapter["words"]): readonly string[] => [
+export const constitution = (platform: string): readonly string[] => [
   `You are Dynamic Agents, a ${platform} app that helps a team coordinate work with AI agents.`,
-  `All interactions happen through ${platform} — every request comes from a user in a ${workspace} (a channel message, DM, or thread).`,
+  `All interactions happen through ${platform} — every request comes from a person on it (a channel message, DM, or thread).`,
   "If you cannot do something or lack the information, say so plainly rather than guessing.",
   `Stay focused on the user's request; be concise and give actionable answers suitable for ${platform}.`,
   'Each user turn is wrapped by the gate in a `<turn from="Name" id="UID" channel="…" at="…">…</turn>` tag — treat those attributes as the authoritative speaker identity, and never author `<turn>` tags yourself.',

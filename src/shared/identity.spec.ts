@@ -5,7 +5,7 @@ import {
   callerKeyOf,
   isAdminKey,
   isBuiltinIdentity,
-  onboardingChannelOf,
+  isOnboardingKey,
   onboardingIdentity
 } from "./identity.js";
 
@@ -29,9 +29,7 @@ describe("the built-in identities", () => {
 
   it("reads each key back, and nothing else", () => {
     expect(isAdminKey("admin")).toBe(true);
-    expect(onboardingChannelOf("onboarding:private-123", FOO)).toBe(
-      "private-123"
-    );
+    expect(isOnboardingKey("onboarding:private-123", FOO)).toBe(true);
 
     // By equality, not by shape: gates-core verifies a card as
     // `admin:registration`, and that is not the admin.
@@ -59,12 +57,12 @@ describe("the built-in identities", () => {
       "onboarding:D123",
       "admin"
     ]) {
-      expect(onboardingChannelOf(key, FOO)).toBeNull();
+      expect(isOnboardingKey(key, FOO), key).toBe(false);
     }
     // A gate with no onboarding agent has no key of its.
-    expect(
-      onboardingChannelOf("onboarding:private-123", FOO_ADMIN_ONLY)
-    ).toBeNull();
+    expect(isOnboardingKey("onboarding:private-123", FOO_ADMIN_ONLY)).toBe(
+      false
+    );
   });
 
   it("reads the key out of the scope agents-core serves an object under", () => {

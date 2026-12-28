@@ -27,7 +27,7 @@ import {
  * the adapter and the configuration disagree on whether there is an onboarding agent.
  */
 export function createBuiltins<Env extends BuiltinsEnv = BuiltinsEnv>(
-  config: BuiltinsConfig<Env>
+  config: BuiltinsConfig
 ): GateBuiltins<Env> {
   installConfig(config);
   const { onboarding } = config.adapter;

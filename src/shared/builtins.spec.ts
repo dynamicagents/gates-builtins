@@ -4,12 +4,12 @@ import { testEnv } from "../../test/helpers/env.js";
 import { FOO, FOO_ADMIN_ONLY } from "../../test/helpers/foo.js";
 import { BUILTINS, OPTIONS } from "../../test/helpers/gate.js";
 import type { BuiltinsAdapter } from "./adapter.js";
-import { buildAgentAvatarPrompt, buildAvatarPrompt } from "./admin/avatar.js";
+import { avatarPrompt } from "./admin/avatar.js";
 import { adminSoul } from "./admin/soul.js";
 import { buildAdminTools } from "./admin/tools.js";
 import { createBuiltins } from "./builtins.js";
 import { onboardingSoul } from "./onboarding/soul.js";
-import { buildOnboardingTools } from "./onboarding/tools.js";
+import { onboardingTools } from "./onboarding/tools.js";
 
 /**
  * The built-ins on an adapter this package knows nothing of. `src/slack/` has the
@@ -74,16 +74,16 @@ describe("what the built-ins' models are told", () => {
       ...buildAdminTools({
         adapter: FOO,
         options: OPTIONS,
-        verifyEndpoint: () => Promise.reject(new Error("not called"))
+        verifyEndpoint: () => Promise.reject(new Error("not called")),
+        makeAvatar: () => Promise.reject(new Error("not called"))
       }),
-      ...buildOnboardingTools(FOO.onboarding, testEnv)
+      ...onboardingTools
     };
-    const { platform } = FOO.words;
+    const { platform, onboarding } = FOO;
     const told = [
-      adminSoul(OPTIONS, FOO.words),
-      onboardingSoul(OPTIONS, FOO.words, FOO.onboarding),
-      buildAvatarPrompt({ platform }),
-      buildAgentAvatarPrompt({ platform, agentName: "analytics" }),
+      adminSoul(OPTIONS, platform),
+      onboardingSoul(platform, onboarding.linkChannel("space-1")),
+      avatarPrompt(platform, "an assistant"),
       ...(await Promise.all(
         Object.entries(tools).map(
           async ([name, { description, inputSchema }]) =>

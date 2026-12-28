@@ -29,8 +29,8 @@ the adapter: `gates-adapters/slack` has `slackAdapter`, and `gates-builtins/slac
 `slackBuiltins`.
 
 **`src/shared/` knows no adapter.** What one differs in, it says in a `BuiltinsAdapter`
-([`src/shared/adapter.ts`](src/shared/adapter.ts)): the platform's words, how a direct
-message is told and a channel is linked, which names are refused, and tools of its own. The
+([`src/shared/adapter.ts`](src/shared/adapter.ts)): the platform's name, which display names
+are refused, and, for onboarding, how a direct message is told and a channel is linked. The
 `no-restricted-imports` rule in [`eslint.config.js`](eslint.config.js) keeps every adapter
 out of there, and its specs run on one that is nothing like Slack
 ([`test/helpers/foo.ts`](test/helpers/foo.ts)), so a word or an id of Slack's left in fails.
@@ -51,16 +51,16 @@ nothing of an adapter it does not run.
 
 ## The built-ins
 
-| area             | where                                                                                                                                           |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| installing       | [`builtins.ts`](src/shared/builtins.ts) (`createBuiltins`), [`config.ts`](src/shared/config.ts)                                                 |
-| the endpoint     | [`worker.ts`](src/shared/worker.ts)                                                                                                             |
-| who is who       | [`identity.ts`](src/shared/identity.ts)                                                                                                         |
-| each agent       | [`admin/`](src/shared/admin/agent.ts), [`onboarding/`](src/shared/onboarding/agent.ts): its soul, its tools, its card and its three classes     |
-| what both use    | [`host.ts`](src/shared/host.ts), [`session.ts`](src/shared/session.ts), [`model.ts`](src/shared/model.ts), [`soul.ts`](src/shared/soul.ts)      |
-| avatars          | [`avatar-store.ts`](src/shared/avatar-store.ts), [`admin/avatar.ts`](src/shared/admin/avatar.ts)                                                |
-| bindings         | [`env.ts`](src/shared/env.ts) (`BuiltinsEnv`)                                                                                                   |
-| Slack's own part | [`adapter.ts`](src/slack/adapter.ts), [`reconcile.ts`](src/slack/reconcile.ts) (onboarding's `trigger_reconcile`), [`env.ts`](src/slack/env.ts) |
+| area             | where                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| installing       | [`builtins.ts`](src/shared/builtins.ts) (`createBuiltins`), [`config.ts`](src/shared/config.ts)                                                                                     |
+| the endpoint     | [`worker.ts`](src/shared/worker.ts), with the agents' cards                                                                                                                         |
+| who is who       | [`identity.ts`](src/shared/identity.ts)                                                                                                                                             |
+| each agent       | [`admin/`](src/shared/admin/agent.ts), [`onboarding/`](src/shared/onboarding/agent.ts): its soul, its tools and its three classes                                                   |
+| what both use    | [`host.ts`](src/shared/host.ts), [`session.ts`](src/shared/session.ts), [`model.ts`](src/shared/model.ts), [`soul.ts`](src/shared/soul.ts), [`registry.ts`](src/shared/registry.ts) |
+| avatars          | [`avatar-store.ts`](src/shared/avatar-store.ts), [`admin/avatar.ts`](src/shared/admin/avatar.ts)                                                                                    |
+| bindings         | [`env.ts`](src/shared/env.ts) (`BuiltinsEnv`)                                                                                                                                       |
+| Slack's own part | [`adapter.ts`](src/slack/adapter.ts), [`env.ts`](src/slack/env.ts)                                                                                                                  |
 
 **Deployed gates hold data under these names, so none of them changes**: the Durable
 Object classes and their bindings, the identity keys (`admin`, and `onboarding:` followed
@@ -80,10 +80,10 @@ installed `options` say: the admin channel, the default deadline, the default co
 scope. The specs' gate ([`test/helpers/gate.ts`](test/helpers/gate.ts)) has defaults
 unlike the usual ones, so that text written for another gate fails.
 
-**A built-in cannot be rewritten by talking to it.** Its session withholds the
-`definition_*` tools that change a soul, its skills or its servers
-([`session.ts`](src/shared/session.ts)), because the admin reads text other agents wrote.
-`addToSoul` is the gate's code, and goes after the soul rather than in place of it.
+**A built-in cannot be rewritten by talking to it.** Of the `definition_*` tools its
+session offers `definition_read` alone ([`session.ts`](src/shared/session.ts)), because the
+others change its soul, its skills or its servers, and the admin reads text other agents
+wrote. `addToSoul` is the gate's code, and goes after the soul rather than in place of it.
 
 **Configuration is read when it is needed, never at import.** The Durable Object classes
 are constructed by the runtime, so they read `builtinsConfig()`, which `createBuiltins`
@@ -99,10 +99,6 @@ own, and passes on what a helper needs.
 published, because every gate's specs need one, `slack-gate`'s and those
 `create-dynamicagents` writes among them. Their exports are an API like the rest, and the
 scripted model's words (`tool:`, `ask:`, `boom`) are part of it.
-
-A gate's test Worker imports the kit for its classes, and `cloudflare:test` loads that
-Worker, so nothing in the kit imports `cloudflare:test` at the top of a module: in that
-cycle, whichever came second would be read before it had run.
 
 ---
 

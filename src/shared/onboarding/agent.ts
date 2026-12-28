@@ -3,24 +3,19 @@ import { StepAgent } from "@dynamicagents/agents-core/agent";
 import { thinkHarness } from "@dynamicagents/agents-harnesses/think";
 import type { ToolSet } from "ai";
 import { builtinsConfig, configOf, onboardingAdapter } from "../config.js";
-import type { ObjectEnv } from "../env.js";
+import type { BuiltinsEnv, ObjectEnv } from "../env.js";
+import { BuiltinHost } from "../host.js";
 import { BuiltinSession } from "../session.js";
 import { withAddition } from "../soul.js";
 import { onboardingSoul } from "./soul.js";
-import { buildOnboardingTools } from "./tools.js";
+import { onboardingTools } from "./tools.js";
 
-/**
- * Onboarding's conversation in one A2A context, with the directory tool and what the
- * gate's adapter adds.
- */
+/** Onboarding's conversation in one A2A context, with the directory tool. */
 export class OnboardingSession extends BuiltinSession {
   protected readonly tenant = "onboarding";
 
   override getTools(): ToolSet {
-    return {
-      ...super.getTools(),
-      ...buildOnboardingTools(onboardingAdapter(), this.env)
-    };
+    return { ...super.getTools(), ...onboardingTools };
   }
 }
 
@@ -32,13 +27,15 @@ export class OnboardingSession extends BuiltinSession {
  */
 export class OnboardingIdentity extends StepAgent<ObjectEnv> {
   protected readonly memory = true;
-  protected readonly auth = "api";
 
   protected definitionDefaults(): DefinitionDefaults {
     const { adapter, options } = builtinsConfig();
+    const adminChannel = onboardingAdapter().linkChannel(
+      options.adminChannelId
+    );
     return {
       soul: withAddition(
-        onboardingSoul(options, adapter.words, onboardingAdapter()),
+        onboardingSoul(adapter.platform, adminChannel),
         configOf("onboarding").addToSoul
       )
     };
@@ -47,4 +44,15 @@ export class OnboardingIdentity extends StepAgent<ObjectEnv> {
   protected harness(): Harness {
     return thinkHarness(this, OnboardingSession);
   }
+}
+
+/**
+ * Onboarding's task host, whose tasks run on `OnboardingIdentity`. One per
+ * direct-message channel, named by the caller scope agents-core composes from the
+ * gate's origin and the identity key the gate mints
+ * (`{origin}#onboarding:{dmChannelId}`).
+ */
+export class OnboardingHost extends BuiltinHost {
+  protected readonly hostBinding: keyof BuiltinsEnv = "OnboardingHost";
+  protected readonly stepAgentBinding: keyof BuiltinsEnv = "OnboardingIdentity";
 }

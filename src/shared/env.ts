@@ -1,10 +1,8 @@
 import type { CoreEnv } from "@dynamicagents/agents-core";
 import type { GateEnv } from "@dynamicagents/gates-core";
-import type { AdminIdentity } from "./admin/agent.js";
-import type { AdminHost } from "./admin/host.js";
+import type { AdminHost, AdminIdentity } from "./admin/agent.js";
 import type { AvatarStore } from "./avatar-store.js";
-import type { OnboardingIdentity } from "./onboarding/agent.js";
-import type { OnboardingHost } from "./onboarding/host.js";
+import type { OnboardingHost, OnboardingIdentity } from "./onboarding/agent.js";
 
 /**
  * The bindings of a gate on any adapter: gates-core's own, and what the built-ins read

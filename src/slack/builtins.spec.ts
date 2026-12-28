@@ -12,10 +12,10 @@ import { onboardingSoul } from "../shared/onboarding/soul.js";
 import { slackBuiltinsAdapter } from "./adapter.js";
 import {
   SCRIPTED_REPLY,
-  clearModelOffers,
   eventually,
   modelOffers,
   stubSlack,
+  useScriptedModels,
   type SlackStub
 } from "./testing/index.js";
 
@@ -27,9 +27,10 @@ import {
  */
 
 const { adminChannelId, publicOrigin } = OPTIONS;
-const { words, onboarding } = slackBuiltinsAdapter;
+const { platform, onboarding } = slackBuiltinsAdapter;
 
 useStorageReset();
+useScriptedModels();
 
 let slack: SlackStub;
 beforeEach(() => {
@@ -41,7 +42,6 @@ afterEach(() => {
 
 describe("the built-in agents", () => {
   it("answers in the admin channel as the admin, and in a DM as onboarding", async () => {
-    clearModelOffers();
     await slack.say(adminChannelId, "hello");
     await eventually(() => slack.posts.length === 1);
     expect(slack.posts[0]).toMatchObject({
@@ -62,10 +62,10 @@ describe("the built-in agents", () => {
     // Each soul is the system prompt, with what its own gate says and what its
     // people added to it, and only to it.
     expect(offered("admin").system).toContain(
-      `${adminSoul(OPTIONS, words)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
+      `${adminSoul(OPTIONS, platform)}\n\n${heading}\n\n${BUILTINS.admin.addToSoul}`
     );
     expect(offered("onboarding").system).toContain(
-      onboardingSoul(OPTIONS, words, onboarding)
+      onboardingSoul(platform, onboarding.linkChannel(adminChannelId))
     );
     expect(offered("onboarding").system).not.toContain(heading);
     for (const { tools } of [offered("admin"), offered("onboarding")]) {
@@ -76,7 +76,7 @@ describe("the built-in agents", () => {
       ]);
       expect(tools).toContain("artifact_create");
     }
-    expect(offered("onboarding").tools).toContain("trigger_reconcile");
+    expect(offered("onboarding").tools).toContain("directory_read");
   }, 30_000);
 
   it("runs the admin's tools against the registry", async () => {
@@ -86,10 +86,21 @@ describe("the built-in agents", () => {
   }, 30_000);
 
   it("runs onboarding's tools for whoever writes to it", async () => {
-    await slack.say("D0HEALTH", 'tool:directory_read {"operation":"health"}');
+    await slack.say("D0PERSON", "tool:directory_read");
     await eventually(() => slack.posts.length === 1);
-    expect(slack.posts[0]).toMatchObject({ channel: "D0HEALTH" });
-    expect(slack.posts[0].text).toContain('"enabledAgentCount":2');
+    expect(slack.posts[0]).toMatchObject({ channel: "D0PERSON" });
+    expect(slack.posts[0].text).toContain('"name":"admin"');
+  }, 30_000);
+
+  it("tells the model what was wrong with a tool's arguments", async () => {
+    await slack.say(
+      adminChannelId,
+      'tool:agents_update {"name":"analytics","taskDeadlineSeconds":0}'
+    );
+    await eventually(() => slack.posts.length === 1);
+    expect(slack.posts[0].text).toContain(
+      "Too small: expected number to be >0"
+    );
   }, 30_000);
 
   it("serves a document a built-in wrote at the link it was given", async () => {

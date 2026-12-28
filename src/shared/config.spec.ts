@@ -24,7 +24,7 @@ describe("the built-ins' configuration", () => {
 
     expect(() =>
       installConfig({ adapter: FOO, options: OPTIONS, admin })
-    ).toThrow(/missing `onboarding`/);
+    ).toThrow(/has one, so give it a model/);
     expect(() =>
       installConfig({
         adapter: FOO_ADMIN_ONLY,
@@ -32,7 +32,7 @@ describe("the built-ins' configuration", () => {
         admin,
         onboarding
       })
-    ).toThrow(/adapter has no onboarding agent/);
+    ).toThrow(/this one has none/);
 
     installConfig({ adapter: FOO_ADMIN_ONLY, options: OPTIONS, admin });
     expect(configOf("admin")).toBe(admin);

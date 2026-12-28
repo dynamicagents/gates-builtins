@@ -1,21 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
+import { directoryRead } from "./tools.js";
 import {
-  directoryAgents,
-  directoryHealth,
-  buildOnboardingTools
-} from "./tools.js";
-import { registerAgent, updateAgent } from "@dynamicagents/gates-core/agents";
+  attachAgentChannel,
+  registerAgent,
+  updateAgent
+} from "@dynamicagents/gates-core/agents";
 import { useStorageReset } from "@dynamicagents/gates-core/testing";
-import { testEnv } from "../../../test/helpers/env.js";
-import { FOO } from "../../../test/helpers/foo.js";
 
 useStorageReset();
 
-type AgentList = {
-  agents: Array<{ name: string; kind: string; displayName: string | null }>;
-};
-
-describe("onboarding tools: directory_read agents", () => {
+describe("directory_read", () => {
   it("shows every enabled agent to any caller", async () => {
     await registerAgent({
       name: "onb-mine-agent",
@@ -32,8 +26,13 @@ describe("onboarding tools: directory_read agents", () => {
       notifyOn: "mention"
     });
 
+    await attachAgentChannel({
+      agentName: "onb-mine-agent",
+      channelId: "space-1"
+    });
+
     // A plain member (admins nothing) still sees the whole directory.
-    const res = (await directoryAgents()) as AgentList;
+    const res = await directoryRead();
     const names = res.agents.map((a) => a.name);
 
     // Built-in concierge/admin are always reachable.
@@ -42,6 +41,11 @@ describe("onboarding tools: directory_read agents", () => {
     // Custom agent names are routing info, not secrets.
     expect(names).toContain("onb-mine-agent");
     expect(names).toContain("onb-other-agent");
+    // Each with the channels it is in, and no other's.
+    const channelsOf = (name: string) =>
+      res.agents.find((a) => a.name === name)?.channels;
+    expect(channelsOf("onb-mine-agent")).toEqual(["space-1"]);
+    expect(channelsOf("onb-other-agent")).toEqual([]);
     // A built-in nobody has named is shown under the name the gate declares.
     expect(res.agents.find((a) => a.name === "onboarding")?.displayName).toBe(
       "Onboarding Agent"
@@ -58,41 +62,7 @@ describe("onboarding tools: directory_read agents", () => {
     });
     await updateAgent("onb-disabled-agent", { enabled: false });
 
-    const res = (await directoryAgents()) as AgentList;
+    const res = await directoryRead();
     expect(res.agents.map((a) => a.name)).not.toContain("onb-disabled-agent");
-  });
-});
-
-describe("onboarding tools: directory_read health", () => {
-  it("counts the enabled agents, built-ins included", async () => {
-    expect(await directoryHealth()).toEqual({ enabledAgentCount: 2 });
-    await registerAgent({
-      name: "onb-counted-agent",
-      kind: "remote",
-      a2aEndpoint: "https://example.com/onb-counted",
-      tenantId: "main",
-      notifyOn: "mention"
-    });
-    expect(await directoryHealth()).toEqual({ enabledAgentCount: 3 });
-    await updateAgent("onb-counted-agent", { enabled: false });
-    expect(await directoryHealth()).toEqual({ enabledAgentCount: 2 });
-  });
-});
-
-describe("onboarding tools: buildOnboardingTools", () => {
-  it("is the directory, and what the adapter adds", () => {
-    expect(Object.keys(buildOnboardingTools({}, testEnv))).toEqual([
-      "directory_read"
-    ]);
-    expect(Object.keys(buildOnboardingTools(FOO.onboarding, testEnv))).toEqual([
-      "directory_read",
-      "foo_refresh"
-    ]);
-  });
-
-  it("hands the adapter the gate's bindings", () => {
-    const build = vi.fn(() => ({}));
-    buildOnboardingTools({ tools: { build, changes: "" } }, testEnv);
-    expect(build).toHaveBeenCalledWith(testEnv);
   });
 });

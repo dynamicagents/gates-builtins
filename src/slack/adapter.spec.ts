@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { slackBuiltinsAdapter } from "./adapter.js";
 
-const { onboarding, refuseDisplayName, sanitize } = slackBuiltinsAdapter;
+const { onboarding, refuseDisplayName } = slackBuiltinsAdapter;
 
 describe("what the Slack adapter says about the built-ins", () => {
   it("knows a direct message by its id, and nothing else as one", () => {
@@ -20,9 +20,5 @@ describe("what the Slack adapter says about the built-ins", () => {
       expect(refuseDisplayName(name), name).toContain("channel-wide mention");
     }
     expect(refuseDisplayName("Ops Bot")).toBeNull();
-  });
-
-  it("judges a name as the gate will store it", () => {
-    expect(sanitize("\u0000Ops\u0007 Bot")).toBe("Ops Bot");
   });
 });

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { FOO } from "../../test/helpers/foo.js";
 import { OPTIONS } from "../../test/helpers/gate.js";
 import { adminSoul } from "./admin/soul.js";
 import { onboardingSoul } from "./onboarding/soul.js";
@@ -9,7 +8,7 @@ describe("the souls", () => {
   it("tell the admin the defaults its own gate gives an agent", () => {
     const soul = adminSoul(
       { defaultTaskDeadlineSeconds: 90 * 60, defaultContextScope: "agent" },
-      FOO.words
+      "Bar"
     );
     expect(soul).toContain("the agent gets the default, 90 minutes;");
     expect(soul).toContain("pass 5400 to put an agent back to the default");
@@ -18,29 +17,16 @@ describe("the souls", () => {
     );
   });
 
-  it("name the platform in the adapter's words", () => {
-    for (const soul of [
-      adminSoul(OPTIONS, FOO.words),
-      onboardingSoul(OPTIONS, FOO.words, FOO.onboarding)
-    ]) {
+  it("name the platform as the adapter does", () => {
+    for (const soul of [adminSoul(OPTIONS, "Bar"), onboardingSoul("Bar", "")]) {
       expect(soul).toContain("You are Dynamic Agents, a Bar app");
-      expect(soul).toContain("a user in a Bar space");
+      expect(soul).toContain("interactions happen through Bar");
     }
   });
 
-  it("have onboarding link its gate's admin channel as the adapter writes one", () => {
-    expect(
-      onboardingSoul({ adminChannelId: "space-1" }, FOO.words, FOO.onboarding)
-    ).toContain("There is one admin channel, [[space-1]];");
-  });
-
-  it("have onboarding say what it changes: what the adapter's tools do, or nothing", () => {
-    const { tools: _tools, ...withoutTools } = FOO.onboarding;
-    expect(onboardingSoul(OPTIONS, FOO.words, FOO.onboarding)).toContain(
-      "Apart from `foo_refresh`, which refreshes the directory, you change nothing."
-    );
-    expect(onboardingSoul(OPTIONS, FOO.words, withoutTools)).toContain(
-      "which agent name to mention. You change nothing."
+  it("have onboarding link the admin channel as it is given", () => {
+    expect(onboardingSoul("Bar", "[[space-1]]")).toContain(
+      "There is one admin channel, [[space-1]];"
     );
   });
 });

@@ -5,9 +5,7 @@ import { BUILTINS, OPTIONS, TEAM_ID } from "./helpers/gate.js";
 
 /**
  * The host Worker the test pool boots: a Slack gate wired as the README says, on
- * the bindings in `wrangler.jsonc`. `vitest.config.ts` points the two identity
- * bindings at the scripted classes of the package's own test kit, as a gate's
- * specs do.
+ * the bindings in `wrangler.jsonc`.
  */
 const gate = createGate<SlackBuiltinsEnv>({
   adapter: slackAdapter({ teamId: TEAM_ID }),
@@ -31,12 +29,6 @@ export {
   OnboardingIdentity,
   OnboardingSession
 } from "../src/slack/index.js";
-export {
-  TestAdminIdentity,
-  TestAdminSession,
-  TestOnboardingIdentity,
-  TestOnboardingSession
-} from "../src/slack/testing/index.js";
 
 export default {
   fetch: gate.fetch

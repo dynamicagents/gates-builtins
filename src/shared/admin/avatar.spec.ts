@@ -1,53 +1,19 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { testEnv } from "../../../test/helpers/env.js";
-import {
-  buildAvatarPrompt,
-  buildAgentAvatarPrompt,
-  generateAvatar
-} from "./avatar.js";
+import { avatarPrompt, generateAvatar } from "./avatar.js";
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("buildAvatarPrompt", () => {
-  it("names the admin it is for, and carries the caller's art direction", () => {
-    const p = buildAvatarPrompt({
-      platform: "Bar",
-      instructions: "friendly blue robot"
-    });
-    expect(p).toContain("Bar avatar");
-    expect(p).toContain("admin assistant");
-    expect(p).toContain("friendly blue robot");
+describe("avatarPrompt", () => {
+  it("names the platform, whose avatar it is, and the caller's art direction", () => {
+    const prompt = avatarPrompt("Bar", "a painter.", " teal owl ");
+    expect(prompt).toContain("Bar avatar for a painter. teal owl Flat vector");
   });
 
   it("omits absent instructions without leaving a gap", () => {
-    const p = buildAvatarPrompt({ platform: "Bar" });
-    expect(p).toContain("admin assistant");
-    expect(p).not.toContain("undefined");
-  });
-});
-
-describe("buildAgentAvatarPrompt", () => {
-  it("anchors on the display name when set, plus art direction", () => {
-    const p = buildAgentAvatarPrompt({
-      platform: "Bar",
-      agentName: "paint-agent",
-      displayName: "Painter",
-      instructions: "teal owl"
-    });
-    expect(p).toContain("Bar avatar");
-    expect(p).toContain("Painter");
-    expect(p).toContain("teal owl");
-    // Custom agents are NOT described as the "admin assistant".
-    expect(p).not.toContain("admin assistant");
-  });
-
-  it("falls back to the machine name and omits absent instructions", () => {
-    const p = buildAgentAvatarPrompt({
-      platform: "Bar",
-      agentName: "paint-agent"
-    });
-    expect(p).toContain("paint-agent");
-    expect(p).not.toContain("undefined");
+    expect(avatarPrompt("Bar", "a painter.")).toContain(
+      "for a painter. Flat vector"
+    );
   });
 });
 
@@ -67,9 +33,8 @@ describe("generateAvatar", () => {
       return { image: b64 };
     }) as never);
 
-    const img = await generateAvatar(testEnv.AI, "a prompt");
-    expect(img.contentType).toBe("image/jpeg");
-    expect([...img.data]).toEqual([...bytes]);
+    const jpeg = await generateAvatar(testEnv.AI, "a prompt");
+    expect([...jpeg]).toEqual([...bytes]);
 
     // The model is called with the multipart envelope FLUX.2 requires.
     expect(model).toBe("@cf/black-forest-labs/flux-2-klein-9b");

@@ -6,7 +6,9 @@ import {
   type MockStep,
   type ModelTurnView
 } from "@dynamicagents/agents-harnesses/think/testing";
+import { beforeEach, vi } from "vitest";
 import type { BuiltinTenant } from "../identity.js";
+import { BuiltinSession } from "../session.js";
 
 /** What a scripted built-in says when nothing in its script claims the turn. */
 export const SCRIPTED_REPLY = "stubbed agent reply";
@@ -45,7 +47,7 @@ function lastToolOutput(view: ModelTurnView): string {
  * - `boom` fails the step.
  * - anything else is answered with {@link SCRIPTED_REPLY}.
  */
-export function script(view: ModelTurnView): MockStep {
+function script(view: ModelTurnView): MockStep {
   const text = body(view.lastUserText);
   if (text === "boom") return { error: "told to fail" };
   const invoke = after(text, "tool:");
@@ -77,19 +79,15 @@ export interface ModelOffer {
 const offers: ModelOffer[] = [];
 
 /**
- * The calls the built-ins' models took since {@link clearModelOffers}, oldest
- * first: for a spec that reads what a built-in's model sees.
+ * The calls the built-ins' models took in this case, oldest first: for a spec that
+ * reads what a built-in's model sees.
  */
 export function modelOffers(): readonly ModelOffer[] {
   return offers;
 }
 
-export function clearModelOffers(): void {
-  offers.length = 0;
-}
-
 /** {@link script}'s model, recording each call it takes. */
-export function recordedModel(agent: BuiltinTenant): ThinkModel {
+function recordedModel(agent: BuiltinTenant): ThinkModel {
   const model = scriptedModel(script);
   const doStream = model.doStream.bind(model);
   model.doStream = async (options) => {
@@ -103,4 +101,35 @@ export function recordedModel(agent: BuiltinTenant): ThinkModel {
     return doStream(options);
   };
   return model;
+}
+
+/** The two members of a session that reach a model, and whose session it is. */
+interface ScriptedSession {
+  readonly tenant: BuiltinTenant;
+  getModel(): ThinkModel;
+  compactionModel(): ThinkModel;
+}
+
+/**
+ * Run the built-ins on the scripted model, in every case of the file that calls this.
+ *
+ * Workers AI has no local mode, so a built-in's own model cannot finish a turn in a
+ * spec. Only what answers the turn is replaced: the dispatch, the A2A edge, the task
+ * hosts and workflow, the identities, the sessions and the push callback run exactly as
+ * deployed.
+ */
+export function useScriptedModels(): void {
+  beforeEach(() => {
+    offers.length = 0;
+    // The runtime makes the sessions, so their class is the one place to reach them.
+    const session = BuiltinSession.prototype as unknown as ScriptedSession;
+    vi.spyOn(session, "getModel").mockImplementation(function (
+      this: ScriptedSession
+    ) {
+      return recordedModel(this.tenant);
+    });
+    vi.spyOn(session, "compactionModel").mockImplementation(() =>
+      scriptedModel(script)
+    );
+  });
 }
