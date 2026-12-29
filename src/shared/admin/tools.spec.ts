@@ -1,0 +1,1066 @@
+import { describe, it, expect, vi } from "vitest";
+import { z } from "zod";
+import {
+  agentsRead,
+  agentsCreate,
+  agentsUpdate,
+  agentsAllowChannel,
+  agentsRevokeChannel,
+  agentsRegenerateAvatar,
+  agentsDelete,
+  agentsRepin,
+  agentsDomainsList,
+  agentsDomainsAdd,
+  agentsDomainsRemove,
+  selfSetAvatar,
+  selfSetDisplayName,
+  buildAdminTools,
+  type AdminToolDeps
+} from "./tools.js";
+import {
+  AgentCardVerificationError,
+  getAgent
+} from "@dynamicagents/gates-core/agents";
+import { useStorageReset } from "@dynamicagents/gates-core/testing";
+import { FOO, FOO_ADMIN_ONLY } from "../../../test/helpers/foo.js";
+import { OPTIONS } from "../../../test/helpers/gate.js";
+
+useStorageReset();
+
+function deps(): AdminToolDeps {
+  return {
+    adapter: FOO,
+    // Offline stub: pretend every endpoint serves a validly-signed card.
+    verifyEndpoint: async (url) => ({
+      pin: {
+        cardSigningJku: `${new URL(url).origin}/.well-known/jwks.json`,
+        cardSigningKid: "test-kid"
+      },
+      displayName: "Stubbed Agent",
+      endpoint: url
+    }),
+    makeAvatar: async (name) => `/icons/${name}/abc123def4567890.jpg`
+  };
+}
+
+/** The same, with another verifier in the stub's place. */
+function depsWith(
+  verifyEndpoint: AdminToolDeps["verifyEndpoint"]
+): AdminToolDeps {
+  return { ...deps(), verifyEndpoint };
+}
+
+/** What a tool's schema makes of the arguments a model gave it. */
+function parse(name: string, args: object) {
+  const { inputSchema } = buildAdminTools(deps())[name];
+  return (inputSchema as z.ZodType).safeParse(args);
+}
+
+describe("admin tools: agents_create / agents_read", () => {
+  it("registers a custom agent and reads it back", async () => {
+    const d = deps();
+    const reg = await agentsCreate(d, {
+      name: "tool-agent-a",
+      displayName: "Tool Agent A",
+      a2aEndpoint: "https://example.com/tool-agent-a",
+      tenantId: "unregister_agent",
+      notifyOn: "mention"
+    });
+    expect(reg).toMatchObject({ ok: true });
+
+    type ReadResult = {
+      agents: Array<{
+        name: string;
+        kind: string;
+        tenantId: string;
+      }>;
+    };
+    const read = (await agentsRead({ name: "tool-agent-a" })) as ReadResult;
+    expect(read.agents).toHaveLength(1);
+    expect(read.agents[0]).toMatchObject({
+      name: "tool-agent-a",
+      kind: "remote",
+      tenantId: "unregister_agent"
+    });
+
+    // The list path shapes rows separately from the by-name lookup, so it needs
+    // its own assertion that tenantId, which addresses the agent at its
+    // endpoint, is surfaced too. It lists the whole registry, built-ins
+    // included: one admin, one registry, nothing to scope a listing by.
+    const listed = (await agentsRead({})) as ReadResult;
+    expect(listed.agents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "tool-agent-a",
+          tenantId: "unregister_agent"
+        })
+      ])
+    );
+    expect(listed.agents.map((a) => a.name).sort()).toEqual([
+      "admin",
+      "onboarding",
+      "tool-agent-a"
+    ]);
+    // The registry holds no name for a built-in until it is given one, so it is
+    // shown under the one the gate declares.
+    expect(listed.agents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "admin", displayName: "Agents Admin" })
+      ])
+    );
+  });
+
+  it("refuses reserved/built-in names and duplicates", async () => {
+    const d = deps();
+    expect(
+      await agentsCreate(d, {
+        name: "admin",
+        a2aEndpoint: "https://example.com/admin",
+        tenantId: "main",
+        notifyOn: "mention"
+      })
+    ).toHaveProperty("error");
+    // built-in admin row cannot be modified
+    expect(await agentsDelete({ name: "admin" })).toHaveProperty("error");
+    const d2 = deps();
+    await agentsCreate(d2, {
+      name: "dup-agent",
+      a2aEndpoint: "https://example.com/dup-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    expect(
+      await agentsCreate(d2, {
+        name: "dup-agent",
+        a2aEndpoint: "https://example.com/dup-agent",
+        tenantId: "main",
+        notifyOn: "mention"
+      })
+    ).toHaveProperty("error");
+  });
+
+  it("takes a tenant id without the spaces around it, and none that is only spaces", () => {
+    const args = {
+      name: "spaced-tenant",
+      a2aEndpoint: "https://example.com/spaced-tenant",
+      notifyOn: "mention"
+    };
+    for (const tool of ["agents_create", "agents_update"]) {
+      expect(parse(tool, { ...args, tenantId: " main " }).data).toMatchObject({
+        tenantId: "main"
+      });
+      expect(parse(tool, { ...args, tenantId: "  " }).success).toBe(false);
+    }
+  });
+
+  it("adds and removes channels one at a time", async () => {
+    const d = deps();
+    await agentsCreate(d, {
+      name: "chan-agent",
+      a2aEndpoint: "https://example.com/chan-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    await agentsUpdate(d, {
+      name: "chan-agent",
+      displayName: "Channeled"
+    });
+    await agentsAllowChannel(d, {
+      name: "chan-agent",
+      channelId: "C_A"
+    });
+    await agentsAllowChannel(d, {
+      name: "chan-agent",
+      channelId: "C_B"
+    });
+    const afterAttach = (await agentsRead({ name: "chan-agent" })) as {
+      agents: Array<{ displayName: string; channels: string[] }>;
+    };
+    expect(afterAttach.agents[0].displayName).toBe("Channeled");
+    expect(afterAttach.agents[0].channels.sort()).toEqual(["C_A", "C_B"]);
+
+    await agentsRevokeChannel({
+      name: "chan-agent",
+      channelId: "C_A"
+    });
+    const afterDetach = (await agentsRead({ name: "chan-agent" })) as {
+      agents: Array<{ channels: string[] }>;
+    };
+    expect(afterDetach.agents[0].channels).toEqual(["C_B"]);
+  });
+
+  it("rejects channel ops on a built-in, and on an agent that does not exist", async () => {
+    expect(
+      await agentsAllowChannel(deps(), { name: "admin", channelId: "C_X" })
+    ).toHaveProperty("error");
+    expect(
+      await agentsRevokeChannel({ name: "admin", channelId: "C_X" })
+    ).toHaveProperty("error");
+    expect(
+      await agentsAllowChannel(deps(), {
+        name: "no-such-agent",
+        channelId: "C_X"
+      })
+    ).toHaveProperty("error");
+  });
+
+  it("rejects agents_allow_channel for a DM, where the adapter has an onboarding agent", async () => {
+    const d = deps();
+    await agentsCreate(d, {
+      name: "dm-guard-agent",
+      a2aEndpoint: "https://example.com/dm-guard-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    expect(
+      await agentsAllowChannel(d, {
+        name: "dm-guard-agent",
+        channelId: "private-7"
+      })
+    ).toHaveProperty("error");
+    // An id is a DM when the adapter says so, and only then.
+    expect(
+      await agentsAllowChannel(d, {
+        name: "dm-guard-agent",
+        channelId: "DABC123"
+      })
+    ).toMatchObject({ ok: true });
+
+    // With no onboarding agent there is nothing to reserve one for.
+    expect(
+      await agentsAllowChannel(
+        { ...d, adapter: FOO_ADMIN_ONLY },
+        { name: "dm-guard-agent", channelId: "private-7" }
+      )
+    ).toMatchObject({ ok: true });
+  });
+
+  it("rejects agents_allow_channel for admin channels", async () => {
+    const d = deps();
+    await agentsCreate(d, {
+      name: "admin-guard-agent",
+      a2aEndpoint: "https://example.com/admin-guard-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    expect(
+      await agentsAllowChannel(d, {
+        name: "admin-guard-agent",
+        channelId: OPTIONS.adminChannelId
+      })
+    ).toHaveProperty("error");
+  });
+});
+
+describe("admin tools: per-agent task deadline", () => {
+  /** The `taskDeadlineSeconds` an `agents_read`/`agents_update` result reports. */
+  function readDeadline(result: unknown): unknown {
+    return (result as { agents: Array<{ taskDeadlineSeconds: unknown }> })
+      .agents[0].taskDeadlineSeconds;
+  }
+
+  it("defaults to the gate's own and surfaces it on read", async () => {
+    const d = deps();
+    await agentsCreate(d, {
+      name: "dl-default-agent",
+      a2aEndpoint: "https://example.com/dl-default-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+
+    expect((await getAgent("dl-default-agent"))?.taskDeadlineSeconds).toBe(
+      OPTIONS.defaultTaskDeadlineSeconds
+    );
+    // A number the model can read, never null: there is no "no limit".
+    expect(readDeadline(await agentsRead({ name: "dl-default-agent" }))).toBe(
+      OPTIONS.defaultTaskDeadlineSeconds
+    );
+  });
+
+  it("stores a chosen deadline, changes it, and resets it to the default", async () => {
+    const d = deps();
+    const created = (await agentsCreate(d, {
+      name: "dl-set-agent",
+      a2aEndpoint: "https://example.com/dl-set-agent",
+      tenantId: "main",
+      notifyOn: "mention",
+      taskDeadlineSeconds: 3600
+    })) as { agent: { taskDeadlineSeconds: number } };
+    expect(created.agent.taskDeadlineSeconds).toBe(3600);
+
+    const updated = (await agentsUpdate(d, {
+      name: "dl-set-agent",
+      taskDeadlineSeconds: 1800
+    })) as { agent: { taskDeadlineSeconds: number } };
+    expect(updated.agent.taskDeadlineSeconds).toBe(1800);
+    expect((await getAgent("dl-set-agent"))?.taskDeadlineSeconds).toBe(1800);
+
+    // An unrelated patch leaves it alone, the same semantics as every field.
+    await agentsUpdate(d, { name: "dl-set-agent", enabled: false });
+    expect((await getAgent("dl-set-agent"))?.taskDeadlineSeconds).toBe(1800);
+
+    // There is no "clear"; back to the default means naming the default.
+    await agentsUpdate(d, {
+      name: "dl-set-agent",
+      taskDeadlineSeconds: OPTIONS.defaultTaskDeadlineSeconds
+    });
+    expect((await getAgent("dl-set-agent"))?.taskDeadlineSeconds).toBe(
+      OPTIONS.defaultTaskDeadlineSeconds
+    );
+  });
+
+  it("refuses a value that is not a deadline, and has no upper bound", () => {
+    const args = {
+      name: "dl-guard-agent",
+      a2aEndpoint: "https://example.com/dl-guard-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    };
+    for (const tool of ["agents_create", "agents_update"]) {
+      const takes = (taskDeadlineSeconds: number) =>
+        parse(tool, { ...args, taskDeadlineSeconds }).success;
+      // Refused, never clamped.
+      for (const bad of [0, -60, 1800.5]) expect(takes(bad)).toBe(false);
+      // A week is as legitimate as a minute: how long an agent may take is the
+      // operator's business.
+      for (const good of [1, 60, 604800]) expect(takes(good)).toBe(true);
+    }
+  });
+
+  it("refuses a built-in agent, and an agent that is not registered", async () => {
+    const d = deps();
+    // Built-ins keep the gate's default for good: `requireWritableAgent` is
+    // what makes a changed deadline a remote-agent-only affair.
+    expect(
+      await agentsUpdate(d, { name: "admin", taskDeadlineSeconds: 60 })
+    ).toHaveProperty("error");
+    expect((await getAgent("admin"))?.taskDeadlineSeconds).toBe(
+      OPTIONS.defaultTaskDeadlineSeconds
+    );
+
+    expect(
+      await agentsUpdate(d, {
+        name: "no-such-agent",
+        taskDeadlineSeconds: 60
+      })
+    ).toHaveProperty("error");
+  });
+});
+
+describe("admin tools: per-agent context scope", () => {
+  /** The `contextScope` an `agents_read` result reports. */
+  function readScope(result: unknown): unknown {
+    return (result as { agents: Array<{ contextScope: unknown }> }).agents[0]
+      .contextScope;
+  }
+
+  it("defaults to the gate's own and surfaces it on read", async () => {
+    await agentsCreate(deps(), {
+      name: "scope-default-agent",
+      a2aEndpoint: "https://example.com/scope-default-agent",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    expect((await getAgent("scope-default-agent"))?.contextScope).toBe(
+      OPTIONS.defaultContextScope
+    );
+    expect(readScope(await agentsRead({ name: "scope-default-agent" }))).toBe(
+      OPTIONS.defaultContextScope
+    );
+  });
+
+  it("stores a chosen scope, changes it, and leaves it alone when omitted", async () => {
+    const d = deps();
+    const created = (await agentsCreate(d, {
+      name: "scope-set-agent",
+      a2aEndpoint: "https://example.com/scope-set-agent",
+      tenantId: "main",
+      notifyOn: "mention",
+      contextScope: "channel"
+    })) as { agent: { contextScope: string } };
+    expect(created.agent.contextScope).toBe("channel");
+
+    const updated = (await agentsUpdate(d, {
+      name: "scope-set-agent",
+      contextScope: "agent"
+    })) as { agent: { contextScope: string } };
+    expect(updated.agent.contextScope).toBe("agent");
+
+    await agentsUpdate(d, { name: "scope-set-agent", enabled: false });
+    expect((await getAgent("scope-set-agent"))?.contextScope).toBe("agent");
+  });
+
+  it("refuses a built-in agent", async () => {
+    expect(
+      await agentsUpdate(deps(), { name: "admin", contextScope: "agent" })
+    ).toHaveProperty("error");
+    expect((await getAgent("admin"))?.contextScope).toBe(
+      OPTIONS.defaultContextScope
+    );
+  });
+
+  it("offers agent, channel and thread, and nothing narrower than a thread", () => {
+    const tools = buildAdminTools(deps());
+    for (const name of ["agents_create", "agents_update"] as const) {
+      const schema = tools[name].inputSchema as unknown as {
+        safeParse(value: unknown): { success: boolean };
+      };
+      const base =
+        name === "agents_create"
+          ? {
+              name: "x",
+              a2aEndpoint: "https://example.com/x",
+              tenantId: "main",
+              notifyOn: "mention"
+            }
+          : { name: "x" };
+      for (const scope of ["agent", "channel", "thread"]) {
+        expect(schema.safeParse({ ...base, contextScope: scope }).success).toBe(
+          true
+        );
+      }
+      expect(
+        schema.safeParse({ ...base, contextScope: "message" }).success
+      ).toBe(false);
+    }
+  });
+});
+
+describe("admin tools: agents_delete and agents_repin", () => {
+  /** deps whose verifier reports whatever `kid` the card is meant to name. */
+  function depsWithKid(kid: string): AdminToolDeps {
+    return {
+      ...deps(),
+      verifyEndpoint: async (url: string) => ({
+        pin: {
+          cardSigningJku: `${new URL(url).origin}/.well-known/jwks.json`,
+          cardSigningKid: kid
+        },
+        displayName: "Stubbed Agent",
+        endpoint: url
+      })
+    };
+  }
+
+  /** A custom agent, pinned to the default verifier's "test-kid". */
+  async function registerCustom(d: AdminToolDeps, name: string): Promise<void> {
+    await agentsCreate(d, {
+      name,
+      a2aEndpoint: `https://example.com/${name}`,
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+  }
+
+  it("agents_delete removes the agent", async () => {
+    const d = deps();
+    await registerCustom(d, "del-ok");
+
+    expect(await agentsDelete({ name: "del-ok" })).toMatchObject({
+      ok: true,
+      deleted: "del-ok"
+    });
+    expect(await getAgent("del-ok")).toBeNull();
+  });
+
+  it("agents_delete refuses a built-in agent", async () => {
+    expect(await agentsDelete({ name: "admin" })).toHaveProperty("error");
+  });
+
+  it("agents_repin pins the key the card now advertises", async () => {
+    await registerCustom(deps(), "repin-new");
+    const d = depsWithKid("rotated-kid");
+    const verify = d.verifyEndpoint;
+    d.verifyEndpoint = (url, tenant, pinned) => {
+      // Given the old pin, core would refuse the very card this is to read.
+      expect(pinned).toBeUndefined();
+      return verify(url, tenant);
+    };
+
+    const res = await agentsRepin(d, { name: "repin-new" });
+
+    expect(res).toMatchObject({
+      ok: true,
+      changed: true,
+      previous: { kid: "test-kid" },
+      pinned: { kid: "rotated-kid" }
+    });
+    const row = await getAgent("repin-new");
+    expect(row?.cardSigningKid).toBe("rotated-kid");
+    // Nothing but the pin moves.
+    expect(row?.a2aEndpoint).toBe("https://example.com/repin-new");
+  });
+
+  it("agents_repin says there is nothing to change when the key still matches", async () => {
+    const d = depsWithKid("test-kid");
+    await registerCustom(d, "repin-same");
+
+    const res = await agentsRepin(d, { name: "repin-same" });
+
+    expect(res).toMatchObject({ ok: true, changed: false });
+    expect(String(res.note)).toContain("already pinned");
+  });
+
+  it("agents_repin reports a card it cannot read", async () => {
+    await registerCustom(deps(), "repin-down");
+    const d: AdminToolDeps = {
+      ...deps(),
+      verifyEndpoint: async () => {
+        throw new Error("card fetch failed");
+      }
+    };
+
+    const res = await agentsRepin(d, { name: "repin-down" });
+    expect(String(res.error)).toContain("card fetch failed");
+  });
+
+  it("agents_repin refuses a built-in agent and an unknown one", async () => {
+    expect(
+      await agentsRepin(depsWithKid("k"), {
+        name: "admin"
+      })
+    ).toHaveProperty("error");
+    expect(
+      await agentsRepin(depsWithKid("k"), { name: "anything" })
+    ).toHaveProperty("error");
+  });
+});
+
+describe("admin tools: card-signing verification + pin (TOFU)", () => {
+  it("persists the verified signing pin on register", async () => {
+    const d = depsWith(async (url) => ({
+      pin: {
+        cardSigningJku: "https://signed.example.com/.well-known/jwks.json",
+        cardSigningKid: "pin-kid-1"
+      },
+      displayName: "Pinned Agent",
+      endpoint: url
+    }));
+    const reg = await agentsCreate(d, {
+      name: "pinned-agent",
+      a2aEndpoint: "https://signed.example.com/a2a",
+      tenantId: "unregister_agent",
+      notifyOn: "mention"
+    });
+    expect(reg).toMatchObject({ ok: true });
+
+    const row = await getAgent("pinned-agent");
+    expect(row?.cardSigningJku).toBe(
+      "https://signed.example.com/.well-known/jwks.json"
+    );
+    expect(row?.cardSigningKid).toBe("pin-kid-1");
+  });
+
+  it("rejects registration when card verification fails (unsigned/forged)", async () => {
+    const d = depsWith(async () => {
+      throw new Error("AgentCard is not signed");
+    });
+    const res = await agentsCreate(d, {
+      name: "unsigned-agent",
+      a2aEndpoint: "https://unsigned.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    expect(res).toHaveProperty("error");
+    expect((res as { error: string }).error).toContain("verification failed");
+    expect(await getAgent("unsigned-agent")).toBeNull();
+  });
+
+  it("rejects re-pointing to an endpoint signed by a different key (TOFU)", async () => {
+    const original = depsWith(async (url) => ({
+      pin: {
+        cardSigningJku: "https://a.example.com/.well-known/jwks.json",
+        cardSigningKid: "key-A"
+      },
+      displayName: "Agent A",
+      endpoint: url
+    }));
+    await agentsCreate(original, {
+      name: "tofu-agent",
+      a2aEndpoint: "https://a.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+
+    // Core's verifier refuses another key than the pinned one, so what this side
+    // owes it is the pin, and what it owes the model is the remedy.
+    let pinned: unknown;
+    const repointed = depsWith(async (_url, _tenant, pin) => {
+      pinned = pin;
+      throw new AgentCardVerificationError(
+        "the card is signed by a different key"
+      );
+    });
+    const res = await agentsUpdate(repointed, {
+      name: "tofu-agent",
+      a2aEndpoint: "https://b.example.com/a2a",
+      tenantId: "main"
+    });
+    expect(pinned).toEqual({
+      cardSigningJku: "https://a.example.com/.well-known/jwks.json",
+      cardSigningKid: "key-A"
+    });
+    expect((res as { error: string }).error).toContain("different key");
+    expect((res as { error: string }).error).toContain("agents_repin");
+
+    // The original pin and endpoint are unchanged.
+    const row = await getAgent("tofu-agent");
+    expect(row?.cardSigningKid).toBe("key-A");
+    expect(row?.a2aEndpoint).toBe("https://a.example.com/a2a");
+  });
+
+  it("allows re-pointing to a new endpoint with the SAME pinned key", async () => {
+    const pin = {
+      cardSigningJku: "https://same.example.com/.well-known/jwks.json",
+      cardSigningKid: "key-same"
+    };
+    const d = depsWith(async (url) => ({
+      pin,
+      displayName: "Same Agent",
+      endpoint: url
+    }));
+    await agentsCreate(d, {
+      name: "tofu-ok-agent",
+      a2aEndpoint: "https://same.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    const res = await agentsUpdate(d, {
+      name: "tofu-ok-agent",
+      a2aEndpoint: "https://same.example.com/v2",
+      tenantId: "main"
+    });
+    expect(res).toMatchObject({ ok: true });
+    const row = await getAgent("tofu-ok-agent");
+    expect(row?.a2aEndpoint).toBe("https://same.example.com/v2");
+  });
+
+  it("never stores one tenant's endpoint with another's id, when two updates overlap", async () => {
+    // One host with an endpoint per tenant. The card of `main` is slow the second time
+    // it is read, so the update that moves the agent to `secondary` ends first.
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    let reads = 0;
+    const d = depsWith(async (url, tenantId) => {
+      if (tenantId === "main" && ++reads === 2) await slow;
+      return {
+        pin: {
+          cardSigningJku: "https://two.example.com/jwks",
+          cardSigningKid: "k"
+        },
+        displayName: "Two Tenants",
+        endpoint: `${new URL(url).origin}/${tenantId}`
+      };
+    });
+    const name = "two-tenants";
+    const a2aEndpoint = "https://two.example.com";
+    await agentsCreate(d, {
+      name,
+      a2aEndpoint,
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+
+    const refresh = agentsUpdate(d, { name, a2aEndpoint });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await agentsUpdate(d, { name, tenantId: "secondary" });
+    expect(await getAgent(name)).toMatchObject({
+      tenantId: "secondary",
+      a2aEndpoint: "https://two.example.com/secondary"
+    });
+
+    release();
+    const stored = {
+      tenantId: "main",
+      a2aEndpoint: "https://two.example.com/main"
+    };
+    expect(await refresh).toMatchObject({ ok: true, agent: stored });
+    expect(await getAgent(name)).toMatchObject(stored);
+  });
+});
+
+describe("admin tools: derive displayName from card (iconUrl is never card-sourced)", () => {
+  it("uses card name as displayName and leaves iconUrl unset at register", async () => {
+    const d = depsWith(async (url) => ({
+      pin: {
+        cardSigningJku: "https://derive.example.com/.well-known/jwks.json",
+        cardSigningKid: "k1"
+      },
+      displayName: "From Card",
+      endpoint: url
+    }));
+    await agentsCreate(d, {
+      name: "derive-agent",
+      a2aEndpoint: "https://derive.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    const row = await getAgent("derive-agent");
+    expect(row?.displayName).toBe("From Card");
+    // A custom agent has no avatar until the admin generates one.
+    expect(row?.iconUrl).toBeNull();
+  });
+
+  it("explicit displayName at register overrides the card name", async () => {
+    const d = depsWith(async (url) => ({
+      pin: {
+        cardSigningJku: "https://derive2.example.com/.well-known/jwks.json",
+        cardSigningKid: "k2"
+      },
+      displayName: "From Card",
+      endpoint: url
+    }));
+    await agentsCreate(d, {
+      name: "derive-override-agent",
+      displayName: "My Override",
+      a2aEndpoint: "https://derive2.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    const row = await getAgent("derive-override-agent");
+    expect(row?.displayName).toBe("My Override");
+  });
+
+  it("rejects an admin-supplied displayName the adapter refuses, in its words", async () => {
+    const d = depsWith(async (url) => ({
+      pin: {
+        cardSigningJku: "https://bcast.example.com/.well-known/jwks.json",
+        cardSigningKid: "kb"
+      },
+      displayName: "From Card",
+      endpoint: url
+    }));
+    const created = (await agentsCreate(d, {
+      name: "refused-name-agent",
+      displayName: "*all* Helper",
+      a2aEndpoint: "https://bcast.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    })) as { error?: string };
+    expect(created.error).toBe("A name cannot call *all*.");
+    expect(await getAgent("refused-name-agent")).toBeNull();
+
+    await agentsCreate(d, {
+      name: "refused-name-agent",
+      a2aEndpoint: "https://bcast.example.com/a2a",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    const updated = (await agentsUpdate(d, {
+      name: "refused-name-agent",
+      displayName: "*all*"
+    })) as { error?: string };
+    expect(updated.error).toBe("A name cannot call *all*.");
+    expect((await getAgent("refused-name-agent"))?.displayName).toBe(
+      "From Card"
+    );
+  });
+
+  it("endpoint update re-derives displayName but never touches iconUrl", async () => {
+    const pin = {
+      cardSigningJku: "https://rederive.example.com/.well-known/jwks.json",
+      cardSigningKid: "k3"
+    };
+    const d = depsWith(async (url) => ({
+      pin,
+      displayName: "New Card Name",
+      endpoint: url
+    }));
+    await agentsCreate(d, {
+      name: "rederive-agent",
+      a2aEndpoint: "https://rederive.example.com/v1",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    // Give the agent a gate-hosted avatar, then re-point the endpoint.
+    await agentsRegenerateAvatar(d, { name: "rederive-agent" });
+    const generated = (await getAgent("rederive-agent"))?.iconUrl;
+    expect(generated).toBe(
+      "https://gate.test/icons/rederive-agent/abc123def4567890.jpg"
+    );
+
+    await agentsUpdate(d, {
+      name: "rederive-agent",
+      a2aEndpoint: "https://rederive.example.com/v2",
+      tenantId: "main"
+    });
+    const row = await getAgent("rederive-agent");
+    expect(row?.a2aEndpoint).toBe("https://rederive.example.com/v2");
+    expect(row?.displayName).toBe("New Card Name");
+    // The admin-generated avatar survives the endpoint change.
+    expect(row?.iconUrl).toBe(generated);
+  });
+
+  it("explicit displayName on endpoint update overrides re-derived card name", async () => {
+    const pin = {
+      cardSigningJku: "https://override2.example.com/.well-known/jwks.json",
+      cardSigningKid: "k4"
+    };
+    const d = depsWith(async (url) => ({
+      pin,
+      displayName: "Card Name",
+      endpoint: url
+    }));
+    await agentsCreate(d, {
+      name: "override2-agent",
+      a2aEndpoint: "https://override2.example.com/v1",
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+    await agentsUpdate(d, {
+      name: "override2-agent",
+      a2aEndpoint: "https://override2.example.com/v2",
+      tenantId: "main",
+      displayName: "Manual Override"
+    });
+    const row = await getAgent("override2-agent");
+    expect(row?.displayName).toBe("Manual Override");
+  });
+});
+
+describe("admin tools: buildAdminTools availability", () => {
+  it("builds one set, with every tool on it", () => {
+    const tools = Object.keys(buildAdminTools(deps()));
+    expect(tools.sort()).toEqual([
+      "agents_allow_channel",
+      "agents_create",
+      "agents_delete",
+      "agents_domains_add",
+      "agents_domains_list",
+      "agents_domains_remove",
+      "agents_read",
+      "agents_regenerate_avatar",
+      "agents_repin",
+      "agents_revoke_channel",
+      "agents_update",
+      "self_set_avatar",
+      "self_set_display_name"
+    ]);
+  });
+
+  it("tells the model the gate's own defaults", () => {
+    const tools = buildAdminTools(deps());
+    const described = (name: "agents_create" | "agents_update") =>
+      JSON.stringify(z.toJSONSchema(tools[name].inputSchema as z.ZodType));
+    expect(described("agents_create")).toContain(
+      "Omit for the default, 2 hours."
+    );
+    expect(described("agents_create")).toContain(
+      "Omit for the default, `thread`."
+    );
+    expect(described("agents_update")).toContain(
+      "pass 7200 to put it back to the default, 2 hours."
+    );
+  });
+
+  it("declares every tool with a handler, and leaves ask_user to agents-core", () => {
+    // Nothing here pauses for an approval: being in the admin channel is the
+    // permission. `ask_user` is agents-core's, added by the session.
+    const tools = buildAdminTools(deps());
+    expect(tools.agents_delete.execute).toBeDefined();
+    expect(tools.agents_repin.execute).toBeDefined();
+    expect(tools).not.toHaveProperty("ask_user");
+    expect(tools).not.toHaveProperty("agents_repin_apply");
+  });
+});
+
+describe("admin tools: agents_domains", () => {
+  it("lists empty approved domains initially", async () => {
+    const res = (await agentsDomainsList()) as {
+      approvedDomains: string[];
+    };
+    expect(Array.isArray(res.approvedDomains)).toBe(true);
+  });
+
+  it("adds a domain and reads it back via list", async () => {
+    await agentsDomainsAdd({
+      domain: "agents.example-radt.com"
+    });
+    const res = (await agentsDomainsList()) as {
+      approvedDomains: string[];
+    };
+    expect(res.approvedDomains).toContain("agents.example-radt.com");
+  });
+
+  it("is idempotent when adding the same domain twice", async () => {
+    await agentsDomainsAdd({
+      domain: "idempotent.example-radt.com"
+    });
+    await agentsDomainsAdd({
+      domain: "idempotent.example-radt.com"
+    });
+    const res = (await agentsDomainsList()) as {
+      approvedDomains: string[];
+    };
+    const count = res.approvedDomains.filter(
+      (d) => d === "idempotent.example-radt.com"
+    ).length;
+    expect(count).toBe(1);
+  });
+
+  it("removes a domain", async () => {
+    await agentsDomainsAdd({
+      domain: "remove-me.example-radt.com"
+    });
+    await agentsDomainsRemove({
+      domain: "remove-me.example-radt.com"
+    });
+    const res = (await agentsDomainsList()) as {
+      approvedDomains: string[];
+    };
+    expect(res.approvedDomains).not.toContain("remove-me.example-radt.com");
+  });
+
+  it("remove is a no-op when domain is not in the list", async () => {
+    const res = await agentsDomainsRemove({
+      domain: "never-added.example-radt.com"
+    });
+    expect(res).toMatchObject({ ok: true });
+  });
+
+  it("rejects adding a bare shared-infra root domain", async () => {
+    for (const root of ["workers.dev", "pages.dev", "vercel.app"]) {
+      const res = (await agentsDomainsAdd({
+        domain: root
+      })) as { error: string };
+      expect(res).toHaveProperty("error");
+      expect(res.error).toContain("shared infrastructure root domain");
+    }
+  });
+
+  it("allows adding an account-level subdomain of a shared-infra root", async () => {
+    const res = await agentsDomainsAdd({
+      domain: "myorg.workers.dev"
+    });
+    expect(res).toMatchObject({ ok: true });
+  });
+
+  it("rejects a bare single-label domain", async () => {
+    const res = await agentsDomainsAdd({
+      domain: "localhost"
+    });
+    expect(res).toHaveProperty("error");
+  });
+});
+
+describe("admin tools: self_set_avatar", () => {
+  it("generates, stores under the 'admin' name, and records the avatar URL", async () => {
+    const avatars: { name: string; prompt: string }[] = [];
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: async (name, prompt) => {
+        avatars.push({ name, prompt });
+        return `/icons/${name}/abc123def4567890.jpg`;
+      }
+    };
+
+    const res = (await selfSetAvatar(d, {
+      instructions: "blue robot"
+    })) as { ok?: boolean; iconUrl?: string };
+    expect(res.ok).toBe(true);
+    expect(res.iconUrl).toBe(
+      "https://gate.test/icons/admin/abc123def4567890.jpg"
+    );
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0].name).toBe("admin");
+    expect(avatars[0].prompt).toContain("Bar avatar");
+    expect(avatars[0].prompt).toContain("admin assistant");
+    expect(avatars[0].prompt).toContain("blue robot");
+    expect((await getAgent("admin"))?.iconUrl).toBe(res.iconUrl);
+  });
+
+  it("surfaces a friendly error when generation throws", async () => {
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: () => Promise.reject(new Error("model overloaded"))
+    };
+    const res = (await selfSetAvatar(d, {})) as {
+      error?: string;
+    };
+    expect(res.error).toBe("Avatar generation failed: model overloaded");
+    expect((await getAgent("admin"))?.iconUrl).toBeNull();
+  });
+});
+
+describe("admin tools: self_set_display_name", () => {
+  it("records the admin display name", async () => {
+    const res = (await selfSetDisplayName(deps(), {
+      displayName: "  Ops Bot  "
+    })) as { ok?: boolean; displayName?: string };
+    expect(res.ok).toBe(true);
+    expect(res.displayName).toBe("Ops Bot");
+    expect((await getAgent("admin"))?.displayName).toBe("Ops Bot");
+  });
+
+  it("rejects an empty display name", () => {
+    const takes = (displayName: string) =>
+      parse("self_set_display_name", { displayName }).success;
+    expect(takes("   ")).toBe(false);
+    expect(takes("Ops Bot")).toBe(true);
+  });
+
+  it("rejects a display name the adapter refuses, in its words", async () => {
+    expect(
+      await selfSetDisplayName(deps(), { displayName: "Ops *all* Bot" })
+    ).toEqual({ error: "A name cannot call *all*." });
+    expect((await getAgent("admin"))?.displayName).toBeNull();
+  });
+});
+
+describe("admin tools: agents_regenerate_avatar", () => {
+  async function registerAgentFor(
+    name: string,
+    d: AdminToolDeps
+  ): Promise<void> {
+    await agentsCreate(d, {
+      name,
+      a2aEndpoint: `https://${name}.example.com/a2a`,
+      tenantId: "main",
+      notifyOn: "mention"
+    });
+  }
+
+  it("generates an avatar and sets the custom agent's iconUrl", async () => {
+    const avatars: { name: string; prompt: string }[] = [];
+    const d: AdminToolDeps = {
+      ...deps(),
+      makeAvatar: async (name, prompt) => {
+        avatars.push({ name, prompt });
+        return `/icons/${name}/abc123def4567890.jpg`;
+      }
+    };
+    await registerAgentFor("paint-agent", d);
+
+    const res = (await agentsRegenerateAvatar(d, {
+      name: "paint-agent",
+      instructions: "teal owl"
+    })) as { ok?: boolean; agent?: { iconUrl?: string } };
+    expect(res.ok).toBe(true);
+    const expected = "https://gate.test/icons/paint-agent/abc123def4567890.jpg";
+    expect(res.agent?.iconUrl).toBe(expected);
+    expect((await getAgent("paint-agent"))?.iconUrl).toBe(expected);
+    // Prompt anchors on the agent's display name, not the "admin assistant";
+    // stored under the agent's own name.
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0].name).toBe("paint-agent");
+    expect(avatars[0].prompt).toContain("Stubbed Agent"); // the registered displayName
+    expect(avatars[0].prompt).not.toContain("admin assistant");
+    expect(avatars[0].prompt).toContain("teal owl");
+  });
+
+  it("rejects a built-in / reserved agent", async () => {
+    const d = deps();
+    expect(await agentsRegenerateAvatar(d, { name: "admin" })).toHaveProperty(
+      "error"
+    );
+  });
+
+  it("rejects an agent that is not registered", async () => {
+    const d = deps();
+    expect(
+      await agentsRegenerateAvatar(d, {
+        name: "nonexistent-agent"
+      })
+    ).toHaveProperty("error");
+  });
+});

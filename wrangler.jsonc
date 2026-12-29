@@ -1,0 +1,65 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // Test-only. `@dynamicagents/gates-builtins` is a library and never deploys:
+  // this config exists so `@cloudflare/vitest-plugin` has a Worker to bind and
+  // `wrangler types` has a compatibility date to generate runtime types from.
+  // It is outside the published tarball (`files` in `package.json`); the
+  // deploying gate brings its own.
+  "name": "gates-builtins-test",
+  "main": "test/worker.ts",
+  // The deploying gate's date, so the specs run on the runtime the built-ins
+  // actually ship into.
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Everything a Slack gate binds, under the binding and class names it declares,
+  // served by the host Worker's re-exports.
+  "ai": { "binding": "AI", "remote": true },
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "gates-builtins-test" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "GATE_REGISTRY", "class_name": "GateRegistry" },
+      { "name": "AdminHost", "class_name": "AdminHost" },
+      { "name": "AdminIdentity", "class_name": "AdminIdentity" },
+      { "name": "OnboardingHost", "class_name": "OnboardingHost" },
+      { "name": "OnboardingIdentity", "class_name": "OnboardingIdentity" },
+      { "name": "AvatarStore", "class_name": "AvatarStore" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "GateRegistry",
+        "AdminHost",
+        "AdminIdentity",
+        "OnboardingHost",
+        "OnboardingIdentity",
+        "AvatarStore"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "name": "gates-builtins-test-message-workflow",
+      "binding": "MESSAGE_WORKFLOW",
+      "class_name": "MessageWorkflow"
+    },
+    {
+      "name": "gates-builtins-test-cancel-workflow",
+      "binding": "CANCEL_WORKFLOW",
+      "class_name": "CancelWorkflow"
+    },
+    {
+      "name": "gates-builtins-test-sync-names-workflow",
+      "binding": "SYNC_NAMES_WORKFLOW",
+      "class_name": "SyncNamesWorkflow"
+    },
+    {
+      "name": "gates-builtins-test-one-step-workflow",
+      "binding": "ONE_STEP_WORKFLOW",
+      "class_name": "OneStepWorkflow"
+    }
+  ]
+}

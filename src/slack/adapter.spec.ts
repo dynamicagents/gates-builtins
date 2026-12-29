@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { slackBuiltinsAdapter } from "./adapter.js";
+
+const { onboarding, refuseDisplayName } = slackBuiltinsAdapter;
+
+describe("what the Slack adapter says about the built-ins", () => {
+  it("knows a direct message by its id, and nothing else as one", () => {
+    expect(onboarding.isDirectMessage("D0123ABC")).toBe(true);
+    for (const id of ["", "D", "C0123ABC", "G0123ABC", "U123", "D_1", "d123"]) {
+      expect(onboarding.isDirectMessage(id), id).toBe(false);
+    }
+  });
+
+  it("refuses a display name with a channel-wide mention, in either spelling", () => {
+    for (const name of ["Ops <!channel> Bot", "Ops @here Bot", "@everyone"]) {
+      expect(refuseDisplayName(name), name).toContain("channel-wide mention");
+    }
+    expect(refuseDisplayName("Ops Bot")).toBeNull();
+  });
+});
