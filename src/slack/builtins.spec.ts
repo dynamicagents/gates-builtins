@@ -8,6 +8,7 @@ import {
 import { gateWorker, testEnv } from "../../test/helpers/env.js";
 import { BUILTINS, OPTIONS, TEAM_ID } from "../../test/helpers/gate.js";
 import { adminSoul } from "../shared/admin/soul.js";
+import { FILE_TOOLS_LINE } from "../shared/onboarding/agent.js";
 import { onboardingSoul } from "../shared/onboarding/soul.js";
 import { slackBuiltinsAdapter } from "./adapter.js";
 import {
@@ -84,6 +85,11 @@ describe("the built-in agents", () => {
       "directory_read",
       "search_history"
     ]);
+    // Nor is it told it has files. The admin's prompt, which keeps the line, fails
+    // here once Think words it otherwise.
+    expect(offered("admin").system).toContain(FILE_TOOLS_LINE);
+    expect(offered("onboarding").system).not.toContain(FILE_TOOLS_LINE);
+    expect(offered("onboarding").system).toContain("Do not claim access");
   }, 30_000);
 
   it("keeps one conversation per DM, whatever the gate's default scope", async () => {

@@ -28,6 +28,14 @@ const OFFERED = [
   SEARCH_HISTORY_TOOL_NAME
 ];
 
+/**
+ * What Think adds to the prompt of an agent whose tools include its file tools. It
+ * looks at the tools there are and not at the ones offered, so it says this to
+ * onboarding too, which is offered none of them.
+ */
+export const FILE_TOOLS_LINE =
+  "- You can inspect and edit the agent workspace using the available file tools.\n";
+
 /** Onboarding's conversation in one A2A context: one direct message, start to end. */
 export class OnboardingSession extends BuiltinSession {
   protected readonly tenant = "onboarding";
@@ -41,7 +49,11 @@ export class OnboardingSession extends BuiltinSession {
    * harness's answer goes last: it offers a run that has ended no tools at all.
    */
   override async beforeTurn(ctx: TurnContext): Promise<TurnConfig> {
-    return { activeTools: OFFERED, ...(await super.beforeTurn(ctx)) };
+    return {
+      activeTools: OFFERED,
+      instructions: ctx.system.replace(FILE_TOOLS_LINE, ""),
+      ...(await super.beforeTurn(ctx))
+    };
   }
 }
 
