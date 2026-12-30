@@ -1,6 +1,6 @@
 {
   "name": "@dynamicagents/gates-builtins",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The built-in agents a Dynamic Agents gate comes with, Agents Admin and onboarding, on @dynamicagents/agents-core: the shared agents, and one subpath per adapter for what it changes in them or adds.",
   "keywords": [
     "a2a",
