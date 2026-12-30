@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { answerHumanPrompt } from "@dynamicagents/gates-core/hitl";
 import {
   gateBuiltins,
@@ -36,9 +36,6 @@ useScriptedModels();
 let slack: SlackStub;
 beforeEach(() => {
   slack = stubSlack({ origin: publicOrigin, teamId: TEAM_ID });
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 describe("the built-in agents", () => {

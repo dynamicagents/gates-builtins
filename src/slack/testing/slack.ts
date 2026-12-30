@@ -3,7 +3,7 @@ import {
   exports as ambientExports
 } from "cloudflare:workers";
 import { introspectWorkflow } from "cloudflare:test";
-import { vi } from "vitest";
+import { onTestFinished } from "vitest";
 import type { SlackEnv } from "@dynamicagents/gates-adapters/slack";
 import { eventually } from "../../shared/testing/eventually.js";
 import { slackBuiltinsAdapter } from "../adapter.js";
@@ -24,6 +24,9 @@ const ARTIFACTS_SIMULATOR_HOST = "127.0.0.1";
 
 /** The app's own user id in the stubbed workspace. */
 const BOT_USER_ID = "UBOT";
+
+/** How long a case may take, once it is over, to have its last request answered. */
+const SETTLE_TIMEOUT_MS = 10_000;
 
 /** A message the gate posted to Slack. */
 export interface SlackPost {
@@ -48,11 +51,15 @@ export interface SlackStub {
  * Stand in for Slack: a signed event in, through the gate's own `fetch`, and what
  * the gate posts back out.
  *
- * It stubs the global `fetch`, so nothing in the spec reaches the network. A
+ * It replaces the global `fetch`, so nothing in the spec reaches the network. A
  * request to `origin`, the gate's own address, goes back to this Worker, as it does
  * once deployed: the built-ins fetch the gate's keys there and report to it. One to
- * Slack's Web API is answered, and any other fails, naming itself. Call it in
- * `beforeEach`, and `vi.unstubAllGlobals()` in `afterEach`.
+ * Slack's Web API is answered, and any other fails, naming itself.
+ *
+ * Call it in `beforeEach`, or in the case itself. It ends with the case, which is not
+ * over until every request is answered: a reply reaches {@link SlackStub.posts} while
+ * the gate is still handling the report that brought it, and the next case may empty
+ * the storage that work is written to. Only then is the real `fetch` back.
  *
  * `origin` and `teamId` are what the gate is configured with.
  */
@@ -67,32 +74,47 @@ export function stubSlack({
   const realFetch = globalThis.fetch;
   let sent = 0;
 
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const request = new Request(input, init);
-      const url = new URL(request.url);
-      if (url.origin === origin) return worker.fetch(request);
-      if (url.hostname === ARTIFACTS_SIMULATOR_HOST) return realFetch(request);
-      if (url.hostname !== "slack.com") {
-        throw new Error(`stubSlack: unexpected request to ${request.url}`);
-      }
-      const form = new URLSearchParams(await request.text());
-      if (url.pathname.endsWith("/chat.postMessage")) {
-        posts.push({
-          channel: form.get("channel") ?? "",
-          text: form.get("text") ?? "",
-          threadTs: form.get("thread_ts")
-        });
-      }
-      return Response.json({
-        ok: true,
-        ts: `1800.${String(++sent).padStart(6, "0")}`,
-        user_id: BOT_USER_ID,
-        team_id: teamId
+  const answer = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    if (url.origin === origin) return worker.fetch(request);
+    if (url.hostname === ARTIFACTS_SIMULATOR_HOST) return realFetch(request);
+    if (url.hostname !== "slack.com") {
+      throw new Error(`stubSlack: unexpected request to ${request.url}`);
+    }
+    const form = new URLSearchParams(await request.text());
+    if (url.pathname.endsWith("/chat.postMessage")) {
+      posts.push({
+        channel: form.get("channel") ?? "",
+        text: form.get("text") ?? "",
+        threadTs: form.get("thread_ts")
       });
     }
-  );
+    return Response.json({
+      ok: true,
+      ts: `1800.${String(++sent).padStart(6, "0")}`,
+      user_id: BOT_USER_ID,
+      team_id: teamId
+    });
+  };
+
+  let underWay = 0;
+  globalThis.fetch = async (input, init) => {
+    underWay++;
+    try {
+      return await answer(new Request(input, init));
+    } finally {
+      underWay--;
+    }
+  };
+  // Set by hand rather than with `vi.stubGlobal`, which a spec's own `afterEach` may
+  // undo while the gate still has a request to make.
+  onTestFinished(async () => {
+    try {
+      await eventually(() => underWay === 0, SETTLE_TIMEOUT_MS);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }, 2 * SETTLE_TIMEOUT_MS);
 
   return {
     posts,

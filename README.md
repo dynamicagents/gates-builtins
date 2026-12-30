@@ -267,11 +267,10 @@ import {
   stubSlack,
   useScriptedModels
 } from "@dynamicagents/gates-builtins/slack/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 useStorageReset();
 useScriptedModels();
-afterEach(() => vi.unstubAllGlobals());
 
 it("answers in the admin channel", async () => {
   const slack = stubSlack({
@@ -283,6 +282,10 @@ it("answers in the admin channel", async () => {
   expect(slack.posts[0].text).toBe(SCRIPTED_REPLY);
 });
 ```
+
+`stubSlack` needs no cleaning up. The gate still has a little to write after it posts a
+reply, so the stub keeps the case open until every request is answered, and then puts the
+real `fetch` back.
 
 The scripted model answers `tool:<name> <json>` by calling that tool and saying what it
 returned, `ask:<question>` by asking it, `boom` by failing, and anything else with
